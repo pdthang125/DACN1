@@ -7,10 +7,8 @@ import DoctorSelectionStep from "@/components/appointments/DoctorSelectionStep";
 import ProgressSteps from "@/components/appointments/ProgressSteps";
 import TimeSelectionStep from "@/components/appointments/TimeSelectionStep";
 import Navbar from "@/components/Navbar";
-import { Button } from "@/components/ui/button";
 import {
   useBookAppointment,
-  useCancelAppointment,
   useUserAppointments,
 } from "@/hooks/use-appointment";
 import { useActiveServices } from "@/hooks/use-services";
@@ -19,7 +17,6 @@ import { format } from "date-fns";
 import { useState } from "react";
 import { toast } from "sonner";
 import { CalendarIcon, ClockIcon, ShieldCheckIcon } from "lucide-react";
-
 
 function AppointmentsPage() {
   const [selectedDentistId, setSelectedDentistId] = useState<string | null>(
@@ -31,35 +28,13 @@ function AppointmentsPage() {
   const [selectedServiceId, setSelectedServiceId] = useState("");
 
   const {
-    data: services = [],
-    isPending: isLoadingServices,
-    isError: hasServicesError,
-    refetch: refetchServices,
-  } = useActiveServices();
+    data: services = [] } = useActiveServices();
   const selectedService = services.find((service) => service.id === selectedServiceId);
 
   const [currentStep, setCurrentStep] = useState(1);
 
   const bookAppointmentMutation = useBookAppointment();
-  const cancelAppointmentMutation = useCancelAppointment();
-  const { data: userAppointments = [], refetch: refetchAppointments } =
-    useUserAppointments();
-
-  async function handleCancelAppointment(appointmentId: string) {
-    if (!window.confirm("Bạn có chắc muốn hủy lịch đang chờ đặt cọc?")) return;
-
-    try {
-      await cancelAppointmentMutation.mutateAsync({
-        appointmentId,
-        expectedStatus: "PENDING_PAYMENT",
-      });
-      toast.success("Đã hủy lịch hẹn.");
-    } catch {
-      toast.error("Không thể hủy lịch. Vui lòng kiểm tra lại trạng thái lịch hẹn.");
-      void refetchAppointments();
-    }
-  }
-
+  const { data: userAppointments = [] } = useUserAppointments();
   const handleBookingConfirm = async (formData: BookingFormData) => {
     if (
       !selectedDentistId ||
@@ -105,14 +80,7 @@ function AppointmentsPage() {
         handleUnavailableService();
         return;
       }
-      toast.info("Lịch đang chờ đặt cọc.", {
-        description: "Quét mã QR trong mục Lịch hẹn của bạn để thanh toán.",
-        action: {
-          label: "Xem lịch hẹn",
-          onClick: () =>
-            document.getElementById("user-appointments")?.scrollIntoView(),
-        },
-      });
+      toast.info("Lịch đang chờ đặt cọc. Quét mã QR trong Lịch hẹn của bạn.");
 
       setSelectedDentistId(null);
       setSelectedDate("");
@@ -122,8 +90,7 @@ function AppointmentsPage() {
     } catch (error) {
       // Chỉ xử lý lỗi tạo Appointment
       toast.error(
-        `Lỗi đặt lịch: ${
-          error instanceof Error ? error.message : "Không xác định"
+        `Lỗi đặt lịch: ${error instanceof Error ? error.message : "Không xác định"
         }`,
       );
     }
@@ -134,7 +101,6 @@ function AppointmentsPage() {
     setSelectedServiceId("");
     setSelectedTime("");
     setCurrentStep(2);
-    void refetchServices();
   }
 
   const handleSelectDentist = (dentistId: string) => {
@@ -251,21 +217,14 @@ function AppointmentsPage() {
 
         {/* APPOINTMENTS */}
         {userAppointments.length > 0 && (
-          <section
-            id="user-appointments"
-            aria-labelledby="user-appointments-title"
-            className="mt-16 scroll-mt-28"
-          >
+          <div className="mt-16">
             <div className="flex items-center gap-3 mb-8">
               <div className="size-10 bg-blue-600 rounded-xl flex items-center justify-center shadow-lg shadow-blue-200">
                 <ClockIcon className="size-5 text-white" />
               </div>
 
               <div>
-                <h2
-                  id="user-appointments-title"
-                  className="text-2xl font-black text-slate-900 tracking-tight"
-                >
+                <h2 className="text-2xl font-black text-slate-900 tracking-tight">
                   Lịch hẹn của bạn
                 </h2>
 
@@ -332,43 +291,25 @@ function AppointmentsPage() {
                       CANCELLED: "Đã hủy",
                       NO_SHOW: "Không đến",
                       RESCHEDULE_PENDING: "Chờ đổi lịch",
-                      EXPIRED: "Đã hết hạn đặt cọc",
+                      EXPIRED: "Đã hết hạn"
                     }[appointment.status])}
                   </div>
                   {appointment.payment && (
                     <section className="mt-4 space-y-2">
-                      <p className="text-sm text-slate-600">
-                        Email xác nhận sẽ được gửi đến địa chỉ email tài khoản
-                        sau khi hệ thống ghi nhận tiền cọc.
-                      </p>
                       <p className="text-sm font-semibold">
                         Tiền cọc: {Number(appointment.payment.amount).toLocaleString("vi-VN")} ₫
                       </p>
                       <img src={appointment.payment.qrUrl} alt="Mã VietQR thanh toán tiền cọc" width={220} height={220} />
+                      <p className="break-all text-sm">Nội dung: {appointment.payment.content}</p>
                       {appointment.payment.expiresAt && (
                         <p className="text-sm">Hạn thanh toán: {new Date(appointment.payment.expiresAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</p>
                       )}
                     </section>
                   )}
-                  {appointment.status === "PENDING_PAYMENT" &&
-                    !appointment.paymentExpired && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="mt-4 border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800"
-                        disabled={cancelAppointmentMutation.isPending}
-                        onClick={() => void handleCancelAppointment(appointment.id)}
-                      >
-                        {cancelAppointmentMutation.isPending &&
-                        cancelAppointmentMutation.variables.appointmentId === appointment.id
-                          ? "Đang hủy…"
-                          : "Hủy lịch"}
-                      </Button>
-                    )}
                 </div>
               ))}
             </div>
-          </section>
+          </div>
         )}
       </div>
 

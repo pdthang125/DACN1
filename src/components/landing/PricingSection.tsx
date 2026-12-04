@@ -77,11 +77,10 @@ function PricingSection() {
           {plans.map((plan) => (
             <div
               key={plan.name}
-              className={`relative group flex flex-col rounded-3xl transition-all duration-400 ${
-                plan.featured
-                  ? "bg-gradient-to-b from-blue-700 to-blue-800 shadow-2xl shadow-blue-300 scale-[1.04] z-10 border-2 border-blue-500"
-                  : "bg-white border border-slate-200 hover:border-blue-200 shadow-md hover:shadow-xl hover:shadow-blue-100 hover:-translate-y-1"
-              }`}
+              className={`relative group flex flex-col rounded-3xl transition-all duration-400 ${plan.featured
+                ? "bg-gradient-to-b from-blue-700 to-blue-800 shadow-2xl shadow-blue-300 scale-[1.04] z-10 border-2 border-blue-500"
+                : "bg-white border border-slate-200 hover:border-blue-200 shadow-md hover:shadow-xl hover:shadow-blue-100 hover:-translate-y-1"
+                }`}
             >
               {plan.featured && (
                 <div className="absolute -top-4 left-1/2 -translate-x-1/2 z-20">
@@ -95,9 +94,8 @@ function PricingSection() {
               <div className="p-8 flex flex-col flex-1">
                 {/* Plan header */}
                 <div className="mb-8">
-                  <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold mb-4 ${
-                    plan.featured ? "bg-white/15 text-blue-100" : "bg-blue-50 text-blue-600"
-                  }`}>
+                  <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold mb-4 ${plan.featured ? "bg-white/15 text-blue-100" : "bg-blue-50 text-blue-600"
+                    }`}>
                     <Zap className="size-3" />
                     {plan.name}
                   </div>
@@ -123,11 +121,10 @@ function PricingSection() {
                 {/* CTA */}
                 <SignUpButton mode="modal">
                   <Button
-                    className={`w-full h-12 rounded-2xl font-bold text-sm transition-all ${
-                      plan.featured
-                        ? "bg-white text-blue-700 hover:bg-blue-50 shadow-xl hover:-translate-y-0.5"
-                        : "bg-blue-600 text-white hover:bg-blue-700 shadow-md hover:shadow-lg hover:-translate-y-0.5"
-                    }`}
+                    className={`w-full h-12 rounded-2xl font-bold text-sm transition-all ${plan.featured
+                      ? "bg-white text-blue-700 hover:bg-blue-50 shadow-xl hover:-translate-y-0.5"
+                      : "bg-blue-600 text-white hover:bg-blue-700 shadow-md hover:shadow-lg hover:-translate-y-0.5"
+                      }`}
                   >
                     {plan.cta}
                   </Button>

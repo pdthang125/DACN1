@@ -1,6 +1,6 @@
 "use client";
 
-import { createDoctor, getAvailableDoctors, getDoctors, updateDoctor } from "@/lib/actions/doctors";
+import { createDoctor, getAvailableDoctors, getDoctors, getEligibleDoctorUsers, updateDoctor } from "@/lib/actions/doctors";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 export function useGetDoctors() {
@@ -17,16 +17,25 @@ export function useCreateDoctor() {
 
   const result = useMutation({
     mutationFn: createDoctor,
-    onSuccess: () => {
-      // invalidate related queries to refresh the data
-      queryClient.invalidateQueries({ queryKey: ["getDoctors"] });
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["getDoctors"] }),
+        queryClient.invalidateQueries({ queryKey: ["getAvailableDoctors"] }),
+        queryClient.invalidateQueries({ queryKey: ["eligibleDoctorUsers"] }),
+      ]);
     },
     onError: (error) => console.log("Error while  creating a doctor"),
   });
 
   return result;
 }
-
+export function useEligibleDoctorUsers(enabled: boolean) {
+  return useQuery({
+    queryKey: ["eligibleDoctorUsers"],
+    queryFn: getEligibleDoctorUsers,
+    enabled,
+  });
+}
 export function useUpdateDoctor() {
   const queryClient = useQueryClient();
 

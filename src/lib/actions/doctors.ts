@@ -3,12 +3,14 @@
 import {
   Gender,
 } from "@prisma/client";
+import { getEligibleDoctorUsersService } from "@/lib/services/doctors.service";
 
 import { prisma } from "../prisma";
 
 import { generateAvatar } from "../utils";
 
 import { revalidatePath } from "next/cache";
+import { type CreateDoctorInput, createDoctorService } from "../services/doctors.service";
 
 export async function getDoctors() {
   try {
@@ -48,71 +50,13 @@ export async function getDoctors() {
   }
 }
 
-interface CreateDoctorInput {
-  name: string;
-  email: string;
-  phone: string;
-  speciality: string;
-  gender: Gender;
-  isActive: boolean;
+export async function createDoctor(input: CreateDoctorInput) {
+  const doctor = await createDoctorService(input);
 
-  bio?: string | null;
+  revalidatePath("/dashboard/admin");
+  revalidatePath("/dashboard/admin/doctors");
 
-  imageUrl?: string | null;
-}
-
-export async function createDoctor(
-  input: CreateDoctorInput
-) {
-  try {
-    if (
-      !input.name ||
-      !input.email
-    ) {
-      throw new Error(
-        "Name and email are required"
-      );
-    }
-
-    const doctor =
-      await prisma.doctor.create({
-        data: {
-          ...input,
-
-          bio: input.bio || "",
-
-          imageUrl:
-            input.imageUrl ||
-            generateAvatar(
-              input.name,
-              input.gender
-            ),
-        },
-      });
-
-    revalidatePath(
-      "/dashboard/admin"
-    );
-
-    return doctor;
-  } catch (error: any) {
-    console.error(
-      "Error creating doctor:",
-      error
-    );
-
-    if (
-      error?.code === "P2002"
-    ) {
-      throw new Error(
-        "A doctor with this email already exists"
-      );
-    }
-
-    throw new Error(
-      "Failed to create doctor"
-    );
-  }
+  return doctor;
 }
 
 interface UpdateDoctorInput
@@ -262,4 +206,8 @@ export async function getAvailableDoctors() {
       "Failed to fetch available doctors"
     );
   }
+}
+
+export async function getEligibleDoctorUsers() {
+  return getEligibleDoctorUsersService();
 }

@@ -12,6 +12,8 @@ import {
   completeAppointment,
   markAppointmentNoShow,
 } from "@/lib/actions/appointments";
+import { AppointmentStatus } from "@prisma/client";
+import { updateAppointmentStatus } from "@/lib/actions/admin";
 
 import {
   useMutation,
@@ -33,6 +35,32 @@ export function useGetAppointments() {
   return useQuery({
     queryKey: appointmentKeys.all,
     queryFn: () => getAppointments(),
+  });
+}
+
+export function useUpdateAppointmentStatus() {
+  const invalidateAppointments = useInvalidateAppointments();
+
+  return useMutation({
+    mutationFn: async ({
+      id,
+      status,
+    }: {
+      id: string;
+      status: AppointmentStatus;
+    }) => {
+      const result = await updateAppointmentStatus(id, status);
+
+      if (!result.success) {
+        throw new Error("Không thể cập nhật trạng thái lịch hẹn");
+      }
+
+      return result;
+    },
+    onSuccess: invalidateAppointments,
+    onError: (error) => {
+      console.error("Failed to update appointment status:", error);
+    },
   });
 }
 

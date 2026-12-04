@@ -5,18 +5,9 @@ import { getPaymentService } from "./sepay.service";
 import {
   createPaymentService,
 } from "@/lib/services/payment.service";
+import { requireRole } from "@/lib/authz";
 
-function occupyingAppointments(now: Date): Prisma.AppointmentWhereInput {
-  return {
-    OR: [
-      { status: { in: ["CONFIRMED", "IN_PROGRESS", "RESCHEDULE_PENDING"] } },
-      {
-        status: "PENDING_PAYMENT",
-        payment: { is: { status: "PENDING", expiresAt: { gt: now } } },
-      },
-    ],
-  };
-}
+
 interface AppointmentForView {
   startAt: Date;
   patient?: {
@@ -25,6 +16,12 @@ interface AppointmentForView {
     managedBy?: { email: string } | null;
   } | null;
   doctor?: { name: string; imageUrl?: string | null } | null;
+  service: {
+    id: string;
+    name: string;
+    durationMinutes: number;
+    price: Prisma.Decimal;
+  } | null;
 }
 
 export interface PatientInput {
@@ -122,10 +119,34 @@ function getVietnamDayOfWeek(dateStr: string): number {
   };
   return weekdayMap[weekdayStr] ?? date.getDay();
 }
+function occupyingAppointments(now: Date): Prisma.AppointmentWhereInput {
+  return {
+    OR: [
+      { status: { in: ["CONFIRMED", "IN_PROGRESS", "RESCHEDULE_PENDING"] } },
+      {
+        status: "PENDING_PAYMENT",
+        payment: { is: { status: "PENDING", expiresAt: { gt: now } } },
+      },
+    ],
+  };
+}
+function serializeAppointment<
+  T extends Pick<AppointmentForView, "service">
+>(appointment: T) {
+  const { service, ...fields } = appointment;
+
+  return {
+    ...fields,
+    service: service
+      ? { ...service, price: service.price.toNumber() }
+      : null,
+  };
+}
 
 function transformAppointment<T extends AppointmentForView>(appointment: T) {
   return {
     ...appointment,
+     ...serializeAppointment(appointment),
     patientName: appointment.patient?.fullName ?? "",
     patientEmail: appointment.patient?.managedBy?.email ?? "",
     doctorName: appointment.doctor?.name ?? "",
@@ -647,7 +668,57 @@ async function getAppointmentContext(appointmentId: string) {
   if (!appointment) throw new Error("APPOINTMENT_NOT_FOUND");
   return appointment;
 }
+export async function updateAppointmentStatusService(
+  appointmentId: string,
+  status: AppointmentStatus,
+): Promise<void> {
+  await requireRole("ADMIN");
 
+  if (!appointmentId?.trim()) {
+    throw new Error("APPOINTMENT_ID_REQUIRED");
+  }
+
+  if (!Object.values(AppointmentStatus).includes(status)) {
+    throw new Error("INVALID_APPOINTMENT_STATUS");
+  }
+
+  const appointment = await getAppointmentContext(appointmentId);
+
+  // Chọn lại trạng thái hiện tại được xem là thao tác thành công.
+  if (appointment.status === status) return;
+
+  switch (status) {
+    case AppointmentStatus.CANCELLED: {
+      if (
+        appointment.status !== AppointmentStatus.CONFIRMED &&
+        appointment.status !== AppointmentStatus.PENDING_PAYMENT
+      ) {
+        throw new Error("INVALID_APPOINTMENT_STATUS_TRANSITION");
+      }
+
+      await cancelAppointmentService({
+        appointmentId,
+        expectedStatus: appointment.status,
+      });
+      return;
+    }
+
+    case AppointmentStatus.IN_PROGRESS:
+      await startAppointmentService(appointmentId);
+      return;
+
+    case AppointmentStatus.COMPLETED:
+      await completeAppointmentService(appointmentId);
+      return;
+
+    case AppointmentStatus.NO_SHOW:
+      await markAppointmentNoShowService(appointmentId);
+      return;
+
+    default:
+      throw new Error("INVALID_APPOINTMENT_STATUS_TRANSITION");
+  }
+}
 function assertCanManageAppointment(
   user: AuthenticatedUser,
   appointment: Awaited<ReturnType<typeof getAppointmentContext>>,
