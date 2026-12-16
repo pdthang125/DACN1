@@ -1,6 +1,7 @@
 import type { Gender } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/authz";
+import { revalidatePath } from "next/cache";
 
 export interface CreateDoctorInput {
   userId: string;
@@ -12,7 +13,12 @@ export interface CreateDoctorInput {
   bio?: string;
   imageUrl?: string;
 }
-
+export interface UpdateDoctorInput {
+  id: string;
+  name: string;
+  bio?: string | null;
+  imageUrl?: string;
+}
 export async function createDoctorService(input: CreateDoctorInput) {
   await requireRole("ADMIN");
 
@@ -88,6 +94,73 @@ export async function createDoctorService(input: CreateDoctorInput) {
     return doctor;
   });
 }
+
+export async function updateDoctorService(input: UpdateDoctorInput) {
+  await requireRole("ADMIN");
+
+  const id = input.id?.trim();
+  const name = input.name?.trim();
+  if (!id || !name) {
+    throw new Error("Doctor ID and name are required");
+  }
+
+  const doctor = await prisma.doctor.update({
+    where: { id },
+    data: {
+      name,
+      bio: input.bio === undefined ? undefined : input.bio?.trim() || null,
+      imageUrl: input.imageUrl === undefined
+        ? undefined
+        : input.imageUrl?.trim() || "/doctor/doctor1.png",
+    },
+  });
+
+  revalidatePath("/dashboard/admin");
+  revalidatePath("/dashboard/admin/doctors");
+  return doctor;
+}
+export async function getAvailableDoctorsService() {
+  try {
+    const doctors =
+      await prisma.doctor.findMany({
+        where: {
+          isActive: true,
+        },
+
+        include: {
+          _count: {
+            select: {
+              appointments: true,
+            },
+          },
+        },
+
+        orderBy: {
+          name: "asc",
+        },
+      });
+
+    return doctors.map(
+      (doctor) => ({
+        ...doctor,
+
+        appointmentCount:
+          doctor._count
+            .appointments,
+      })
+    );
+  } catch (error) {
+    console.error(
+      "Error fetching available doctors:",
+      error
+    );
+
+    throw new Error(
+      "Failed to fetch available doctors"
+    );
+  }
+}
+
 export async function getEligibleDoctorUsersService() {
   await requireRole("ADMIN");
 

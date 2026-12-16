@@ -41,15 +41,16 @@ export function useUpdateDoctor() {
 
   return useMutation({
     mutationFn: updateDoctor,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["getDoctors"] });
-      queryClient.invalidateQueries({ queryKey: ["getAvailableDoctors"] });
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["getDoctors"] }),
+        queryClient.invalidateQueries({ queryKey: ["getAvailableDoctors"] }),
+      ]);
     },
     onError: (error) => console.error("Failed to update doctor:", error),
   });
 }
 
-// get available doctors for appointments
 export function useAvailableDoctors() {
   const result = useQuery({
     queryKey: ["getAvailableDoctors"],

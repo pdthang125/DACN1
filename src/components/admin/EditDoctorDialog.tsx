@@ -1,16 +1,10 @@
 "use client";
 
-import { useUpdateDoctor } from "@/hooks/use-doctors";
-
-import { formatPhoneNumber } from "@/lib/utils";
-
-import {
-  Doctor,
-  Gender,
-} from "@prisma/client";
-
+import type { Doctor } from "@prisma/client";
 import { useEffect, useState } from "react";
-
+import { toast } from "sonner";
+import { useUpdateDoctor } from "@/hooks/use-doctors";
+import { Button } from "../ui/button";
 import {
   Dialog,
   DialogContent,
@@ -19,359 +13,175 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../ui/dialog";
-
-import { Label } from "../ui/label";
-
 import { Input } from "../ui/input";
-
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "../ui/select";
-
-import { Button } from "../ui/button";
+import { Label } from "../ui/label";
+import { Textarea } from "../ui/textarea";
 
 interface EditDoctorDialogProps {
   isOpen: boolean;
-
   onClose: () => void;
-
   doctor: Doctor | null;
 }
 
-function EditDoctorDialog({
-  doctor,
-  isOpen,
-  onClose,
-}: EditDoctorDialogProps) {
-
-  const [editingDoctor, setEditingDoctor] =
-    useState<Doctor | null>(doctor);
-
-  const updateDoctorMutation =
-    useUpdateDoctor();
+function EditDoctorDialog({ doctor, isOpen, onClose }: EditDoctorDialogProps) {
+  const [name, setName] = useState("");
+  const [bio, setBio] = useState("");
+  const [imageUrl, setImageUrl] = useState("");
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState("");
+  const [isUploading, setIsUploading] = useState(false);
+  const updateDoctorMutation = useUpdateDoctor();
+  const isSaving = isUploading || updateDoctorMutation.isPending;
 
   useEffect(() => {
-    setEditingDoctor(doctor);
-  }, [doctor]);
-
-  const handlePhoneChange = (
-    value: string
-  ) => {
-    const formattedPhoneNumber =
-      formatPhoneNumber(value);
-
-    if (editingDoctor) {
-      setEditingDoctor({
-        ...editingDoctor,
-        phone:
-          formattedPhoneNumber,
-      });
+    if (isOpen) {
+      setName(doctor?.name ?? "");
+      setBio(doctor?.bio ?? "");
+      setImageUrl(doctor?.imageUrl ?? "");
+      setImageFile(null);
     }
-  };
+  }, [doctor, isOpen]);
 
-  const handleSave = () => {
-    if (editingDoctor) {
-      updateDoctorMutation.mutate(
-        { ...editingDoctor },
-        {
-          onSuccess:
-            handleClose,
+  useEffect(() => {
+    if (!imageFile) {
+      setPreviewUrl(imageUrl);
+      return;
+    }
+    const url = URL.createObjectURL(imageFile);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [imageFile, imageUrl]);
+
+  function handleClose() {
+    if (!isSaving) onClose();
+  }
+
+  async function handleSave(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!doctor || isSaving) return;
+    if (!name.trim()) {
+      toast.error("Vui lòng nhập họ tên bác sĩ.");
+      return;
+    }
+
+    try {
+      let uploadedImageUrl = imageUrl;
+      if (imageFile) {
+        setIsUploading(true);
+        const form = new FormData();
+        form.append("image", imageFile);
+        const response = await fetch("/api/uploads/doctor-image", {
+          method: "POST",
+          body: form,
+        });
+        const result = await response.json();
+        if (!response.ok || typeof result.imageUrl !== "string") {
+          throw new Error(result.error || "Không thể tải ảnh lên.");
         }
-      );
+        uploadedImageUrl = result.imageUrl;
+        setImageUrl(uploadedImageUrl);
+        setImageFile(null);
+      }
+      await updateDoctorMutation.mutateAsync({
+        id: doctor.id,
+        name: name.trim(),
+        bio: bio.trim() || null,
+        imageUrl: uploadedImageUrl,
+      });
+      toast.success("Đã cập nhật hồ sơ bác sĩ.");
+      onClose();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Không thể cập nhật hồ sơ bác sĩ.");
+    } finally {
+      setIsUploading(false);
     }
-  };
-
-  const handleClose = () => {
-    onClose();
-
-    setEditingDoctor(null);
-  };
+  }
 
   return (
     <Dialog
       open={isOpen}
-      onOpenChange={handleClose}
+      onOpenChange={(open) => {
+        if (!open) handleClose();
+      }}
     >
       <DialogContent className="sm:max-w-2xl rounded-[32px]">
-
         <DialogHeader>
-
-          <DialogTitle>
-            Chỉnh sửa bác sĩ
-          </DialogTitle>
-
+          <DialogTitle>Chỉnh sửa bác sĩ</DialogTitle>
           <DialogDescription>
-            Cập nhật thông tin
-            và trạng thái bác sĩ
+            Cập nhật họ tên, ảnh và giới thiệu bác sĩ.
           </DialogDescription>
-
         </DialogHeader>
 
-        {editingDoctor && (
-
-          <div className="grid gap-5 py-4">
-
-            {/* IMAGE */}
+        <form onSubmit={handleSave} className="space-y-5">
+          <fieldset
+            disabled={!doctor || isSaving}
+            className="grid gap-5 py-4"
+          >
             <div className="space-y-2">
-
-              <Label>
-                Ảnh bác sĩ
-              </Label>
-
+              <Label htmlFor="edit-doctor-name">Họ tên</Label>
               <Input
-                value={
-                  editingDoctor.imageUrl
-                }
-                onChange={(e) =>
-                  setEditingDoctor({
-                    ...editingDoctor,
-
-                    imageUrl:
-                      e.target.value,
-                  })
-                }
-                placeholder="/doctor/doctor1.png"
+                id="edit-doctor-name"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                required
               />
             </div>
-
-            {/* NAME + SPECIALITY */}
-            <div className="grid grid-cols-2 gap-4">
-
-              <div className="space-y-2">
-
-                <Label>
-                  Họ tên
-                </Label>
-
-                <Input
-                  value={
-                    editingDoctor.name
-                  }
-                  onChange={(e) =>
-                    setEditingDoctor({
-                      ...editingDoctor,
-
-                      name:
-                        e.target
-                          .value,
-                    })
-                  }
+            <div className="space-y-2">
+              <Label htmlFor="edit-doctor-image">Ảnh bác sĩ</Label>
+              {previewUrl && (
+                <img
+                  src={previewUrl}
+                  alt="Ảnh bác sĩ xem trước"
+                  className="size-24 rounded-2xl object-cover"
                 />
-              </div>
-
-              <div className="space-y-2">
-
-                <Label>
-                  Chuyên khoa
-                </Label>
-
-                <Input
-                  value={
-                    editingDoctor.speciality
+              )}
+              <Input
+                id="edit-doctor-image"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (!file) return;
+                  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
+                      file.size === 0 || file.size > 5 * 1024 * 1024) {
+                    toast.error("Vui lòng chọn ảnh JPG, PNG hoặc WebP tối đa 5 MB.");
+                    event.target.value = "";
+                    return;
                   }
-                  onChange={(e) =>
-                    setEditingDoctor({
-                      ...editingDoctor,
-
-                      speciality:
-                        e.target
-                          .value,
-                    })
-                  }
-                />
-              </div>
-
-            </div>
-
-            {/* EMAIL */}
-            <div className="space-y-2">
-
-              <Label>Email</Label>
-
-              <Input
-                type="email"
-                value={
-                  editingDoctor.email
-                }
-                onChange={(e) =>
-                  setEditingDoctor({
-                    ...editingDoctor,
-
-                    email:
-                      e.target
-                        .value,
-                  })
-                }
+                  setImageFile(file);
+                }}
               />
+              <p className="text-sm text-muted-foreground">JPG, PNG hoặc WebP, tối đa 5 MB.</p>
             </div>
-
-            {/* PHONE */}
             <div className="space-y-2">
-
-              <Label>
-                Số điện thoại
-              </Label>
-
-              <Input
-                value={
-                  editingDoctor.phone
-                }
-                onChange={(e) =>
-                  handlePhoneChange(
-                    e.target.value
-                  )
-                }
-                placeholder="0905123456"
-              />
-            </div>
-
-            {/* BIO */}
-            <div className="space-y-2">
-
-              <Label>
-                Giới thiệu
-              </Label>
-
-              <Input
-                value={
-                  editingDoctor.bio ||
-                  ""
-                }
-                onChange={(e) =>
-                  setEditingDoctor({
-                    ...editingDoctor,
-
-                    bio:
-                      e.target
-                        .value,
-                  })
-                }
+              <Label htmlFor="edit-doctor-bio">Giới thiệu</Label>
+              <Textarea
+                id="edit-doctor-bio"
+                value={bio}
+                onChange={(event) => setBio(event.target.value)}
                 placeholder="Mô tả bác sĩ..."
+                rows={4}
               />
             </div>
+          </fieldset>
 
-            {/* GENDER + STATUS */}
-            <div className="grid grid-cols-2 gap-4">
-
-              <div className="space-y-2">
-
-                <Label>
-                  Giới tính
-                </Label>
-
-                <Select
-                  value={
-                    editingDoctor.gender
-                  }
-                  onValueChange={(
-                    value
-                  ) =>
-                    setEditingDoctor({
-                      ...editingDoctor,
-
-                      gender:
-                        value as Gender,
-                    })
-                  }
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-
-                  <SelectContent>
-
-                    <SelectItem value="MALE">
-                      Nam
-                    </SelectItem>
-
-                    <SelectItem value="FEMALE">
-                      Nữ
-                    </SelectItem>
-
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-2">
-
-                <Label>
-                  Trạng thái
-                </Label>
-
-                <Select
-                  value={
-                    editingDoctor.isActive
-                      ? "active"
-                      : "inactive"
-                  }
-                  onValueChange={(
-                    value
-                  ) =>
-                    setEditingDoctor({
-                      ...editingDoctor,
-
-                      isActive:
-                        value ===
-                        "active",
-                    })
-                  }
-                >
-                  <SelectTrigger
-                    className={
-                      editingDoctor.isActive
-                        ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                        : "border-red-200 bg-red-50 text-red-700"
-                    }
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-
-                  <SelectContent>
-
-                    <SelectItem value="active">
-                      Đang hoạt động
-                    </SelectItem>
-
-                    <SelectItem value="inactive">
-                      Ngưng hoạt động
-                    </SelectItem>
-
-                  </SelectContent>
-                </Select>
-              </div>
-
-            </div>
-
-          </div>
-        )}
-
-        <DialogFooter>
-
-          <Button
-            variant="outline"
-            onClick={handleClose}
-          >
-            Huỷ
-          </Button>
-
-          <Button
-            onClick={handleSave}
-            className="bg-primary hover:bg-primary/90"
-            disabled={
-              updateDoctorMutation.isPending
-            }
-          >
-            {updateDoctorMutation.isPending
-              ? "Đang lưu..."
-              : "Lưu thay đổi"}
-          </Button>
-
-        </DialogFooter>
-
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleClose}
+              disabled={isSaving}
+            >
+              Hủy
+            </Button>
+            <Button
+              type="submit"
+              disabled={!doctor || !name.trim() || isSaving}
+            >
+              {isUploading ? "Đang lưu ảnh và hồ sơ..." : updateDoctorMutation.isPending ? "Đang lưu..." : "Lưu thay đổi"}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );
