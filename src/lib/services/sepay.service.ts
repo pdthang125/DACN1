@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { sendAppointmentConfirmationEmail } from "@/lib/services/appointment-email.service";
+import { sendConfirmedAppointmentEmail } from "@/lib/services/appointment-email.service";
 import { extractAppointmentId, generateVietQRUrl } from "@/lib/sepay/sepay.utils";
 import { Prisma } from "@prisma/client";
 import { SepayWebhookPayload } from "../sepay/sepay.types";
@@ -197,12 +197,11 @@ export async function processSepayWebhookService(
     });
 
     if (result.message === "PAYMENT_CONFIRMED") {
-      await sendPaidAppointmentEmail(payment.appointmentId);
+      await sendConfirmedAppointmentEmail(payment.appointmentId);
     }
     return result;
   } catch (error) {
-    // SePay có thể gửi lại cùng một giao dịch.
-    // P2002 là lỗi unique do giao dịch đã được ghi nhận.
+    // P2002: SePay gửi lại giao dịch đã ghi nhận.
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2002"
@@ -214,45 +213,6 @@ export async function processSepayWebhookService(
     }
 
     throw error;
-  }
-}
-
-async function sendPaidAppointmentEmail(appointmentId: string) {
-  try {
-    const appointment = await prisma.appointment.findUniqueOrThrow({
-      where: { id: appointmentId },
-      select: {
-        startAt: true,
-        endAt: true,
-        patient: { select: { managedBy: { select: { email: true } } } },
-        doctor: { select: { name: true } },
-        service: { select: { name: true, price: true } },
-      },
-    });
-    const timeZone = "Asia/Ho_Chi_Minh";
-    const durationMinutes = (appointment.endAt.getTime() - appointment.startAt.getTime()) / 60_000;
-    const { error } = await sendAppointmentConfirmationEmail(
-      appointment.patient.managedBy.email,
-      {
-        doctorName: appointment.doctor.name,
-        appointmentDate: appointment.startAt.toLocaleDateString("vi-VN", {
-          timeZone, day: "2-digit", month: "2-digit", year: "numeric",
-        }),
-        appointmentTime: appointment.startAt.toLocaleTimeString("vi-VN", {
-          timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-        }),
-        appointmentType: appointment.service?.name ?? "Khám nha khoa",
-        duration: `${durationMinutes} phút`,
-        price: appointment.service
-          ? appointment.service.price.toNumber().toLocaleString("vi-VN", {
-            style: "currency", currency: "VND",
-          })
-          : "—",
-      },
-    );
-    if (error) throw error;
-  } catch (error) {
-    console.error("Failed to send appointment confirmation email", appointmentId, error);
   }
 }
 

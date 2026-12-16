@@ -62,6 +62,14 @@ enum AttachmentType {
   OTHER
 }
 
+enum NotificationType {
+  APPOINTMENT_REMINDER  // Nhắc lịch 24h, 12h, 6h
+  FOLLOW_UP_REMINDER    // Nhắc tái khám
+  PAYMENT_CONFIRMED     // Thanh toán cọc thành công
+  APPOINTMENT_CANCELLED // Hủy / Dời lịch
+  SYSTEM                // Thông báo hệ thống
+}
+
 // ====================================================
 // MODELS
 // ====================================================
@@ -81,10 +89,25 @@ model User {
   managedPatients Patient[]
   doctorProfile   Doctor?
   auditLogs       AuditLog[]
-
+  notifications   Notification[]
   @@map("users")
 }
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  title     String
+  message   String
+  type      NotificationType @default(SYSTEM)
+  link      String?          // Đường dẫn khi bấm vào thông báo (vd: "/appointments")
+  isRead    Boolean          @default(false)
+
+  createdAt DateTime         @default(now())
+
+  @@index([userId, isRead, createdAt])
+  @@map("notifications")
+}
 // 2. DANH MỤC DỊCH VỤ NHA KHOA (QUYẾT ĐỊNH THỜI LƯỢNG SLOT KHÁM)
 model Service {
   id              String        @id @default(cuid())
@@ -279,7 +302,6 @@ enum RefundStatus {
 model Appointment {
   id                 String            @id @default(cuid())
   
-  // Dùng DateTime đầy đủ (Timestamp) để index và so sánh thời gian cực nhanh
   startAt            DateTime          // 2026-10-30T09:00:00.000Z
   endAt              DateTime          // 2026-10-30T09:45:00.000Z
   
@@ -321,6 +343,9 @@ model Appointment {
   medicalRecord      MedicalRecord?
   payment            Payment?
 
+  reminded24h Boolean @default(false)
+  reminded12h Boolean @default(false)
+  reminded6h  Boolean @default(false)
   // Index chống trùng và tối ưu query lịch
   @@index([doctorId, startAt, endAt])
   @@index([patientId, startAt])
@@ -339,8 +364,7 @@ model MedicalRecord {
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
 
-  // Mỗi lịch hẹn có tối đa một bệnh án.
-  // Patient và Doctor được truy xuất thông qua Appointment để tránh dữ liệu trùng lặp.
+  // Patient và Doctor lấy qua Appointment để tránh trùng dữ liệu.
   appointmentId String      @unique
   appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
 
@@ -396,6 +420,12 @@ model Payment {
 
   expiresAt     DateTime
   paidAt        DateTime?
+
+  // Hoàn cọc thủ công khi lịch đã thanh toán bị hủy
+  refundStatus      RefundStatus?
+  refundRequestedAt DateTime?
+  refundedAt        DateTime?
+  refundNote        String?   // Mã giao dịch hoàn tiền hoặc lý do thất bại
 
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt

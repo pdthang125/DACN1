@@ -3,15 +3,17 @@
 import { prisma } from "../prisma";
 import { AppointmentStatus } from "@prisma/client";
 import { revalidatePath } from "next/cache";
+import { requireRole } from "@/lib/authz";
+import { updateAppointmentStatusService } from "@/lib/services/appointments.service";
 
 export async function getAdminStats() {
+  await requireRole("ADMIN");
+
   try {
     const now = new Date();
 
-    // 1. Mốc 7 ngày gần nhất
     const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
 
-    // 2. Mốc đầu ngày và cuối ngày hôm nay (00:00:00 -> 23:59:59.999)
     const startOfToday = new Date(now);
     startOfToday.setHours(0, 0, 0, 0);
 
@@ -26,23 +28,18 @@ export async function getAdminStats() {
       weeklyAppointments,
       todayAppointments,
     ] = await Promise.all([
-      // Tổng số bác sĩ
       prisma.doctor.count(),
 
-      // Bác sĩ đang hoạt động
       prisma.doctor.count({
         where: { isActive: true },
       }),
 
-      // Tổng số lịch hẹn
       prisma.appointment.count(),
 
-      // Lịch hẹn đã hoàn tất
       prisma.appointment.count({
         where: { status: AppointmentStatus.COMPLETED },
       }),
 
-      // Lịch hẹn trong 7 ngày qua (dùng startAt thay cho date)
       prisma.appointment.count({
         where: {
           startAt: {
@@ -51,7 +48,6 @@ export async function getAdminStats() {
         },
       }),
 
-      // Lịch hẹn trong ngày hôm nay (chặn chuẩn 2 đầu)
       prisma.appointment.count({
         where: {
           startAt: {
@@ -62,7 +58,6 @@ export async function getAdminStats() {
       }),
     ]);
 
-    // Tính tỷ lệ %
     const completionRate =
       totalAppointments > 0
         ? Math.round((completedAppointments / totalAppointments) * 100)
@@ -103,32 +98,23 @@ export async function updateAppointmentStatus(
   appointmentId: string,
   status: AppointmentStatus
 ) {
-  try {
-    await prisma.appointment.update({
-      where: {
-        id: appointmentId,
-      },
-      data: {
-        status,
-        // Tự động ghi nhận thời gian hủy nếu admin chuyển sang CANCELLED
-        ...(status === AppointmentStatus.CANCELLED && {
-          cancelledAt: new Date(),
-          cancelledByRole: "ADMIN",
-        }),
-      },
-    });
+  // Ngoài try để lỗi phân quyền không bị nuốt.
+  await requireRole("ADMIN");
 
-    // Làm mới cache giao diện dashboard admin ngay lập tức
+  try {
+    await updateAppointmentStatusService(appointmentId, status);
+
     revalidatePath("/dashboard/admin");
 
     return {
-      success: true,
+      success: true as const,
     };
   } catch (error) {
     console.error("Error updating appointment:", error);
 
     return {
-      success: false,
+      success: false as const,
+      error: error instanceof Error ? error.message : "UNKNOWN_ERROR",
     };
   }
 }

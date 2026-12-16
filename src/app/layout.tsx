@@ -5,6 +5,7 @@ import { ClerkProvider } from "@clerk/nextjs";
 import TanStackProvider from "@/components/providers/TanStackProvider";
 import { Toaster } from "sonner";
 import ChatWidget from "@/components/chat/ChatWidget";
+import AppointmentCountdown from "@/components/appointments/AppointmentCountdown";
 
 const inter = Inter({
   variable: "--font-inter",
@@ -43,6 +44,7 @@ export default function RootLayout({
             <Toaster />
             {children}
             <ChatWidget />
+            <AppointmentCountdown />
           </body>
         </html>
       </ClerkProvider>

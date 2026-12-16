@@ -435,6 +435,11 @@ function BookingConfirmationStep({
                     {appointmentType?.price}
                   </span>
                 </div>
+                {matchedService?.price === 0 && (
+                  <p className="text-xs font-semibold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-3 py-2">
+                    Dịch vụ miễn phí — lịch hẹn sẽ được xác nhận trực tiếp, không cần thanh toán.
+                  </p>
+                )}
               </div>
 
               <div className="space-y-3 pt-4">

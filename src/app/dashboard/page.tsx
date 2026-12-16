@@ -1,47 +1,25 @@
 import ActivityOverview from "@/components/dashboard/ActivityOverview";
 import MainActions from "@/components/dashboard/MainActions";
 import WelcomeSection from "@/components/dashboard/WelcomeSection";
-
+import DentalHealthOverview from "@/components/dashboard/DentalHealthOverview";
 import Navbar from "@/components/Navbar";
+import { currentUser } from "@clerk/nextjs/server";
+import { redirect } from "next/navigation";
 
-import {
-  currentUser,
-} from "@clerk/nextjs/server";
-
-import {
-  redirect,
-} from "next/navigation";
-
-async function DashboardPage() {
-
-  const user =
-    await currentUser();
-
-  // CHƯA LOGIN 😎🔥
-
-  if (!user) {
-
-    redirect("/");
-
-  }
-
+export default async function DashboardPage() {
+  const user = await currentUser();
+  if (!user) redirect("/");
   return (
-    <>
-
-      <Navbar />
-
-      <div className="mx-auto max-w-7xl px-6 py-8 pt-24">
-
+    <main className="min-h-screen bg-[#f8faff] text-slate-900">
+      <Navbar tone="light" />
+      <div className="pt-16">
         <WelcomeSection />
-
-        <MainActions />
-
-        <ActivityOverview />
-
+        <div className="mx-auto max-w-7xl px-6 lg:px-8">
+          <DentalHealthOverview />
+          <MainActions />
+          <ActivityOverview />
+        </div>
       </div>
-
-    </>
+    </main>
   );
 }
-
-export default DashboardPage;

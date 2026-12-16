@@ -31,9 +31,6 @@ export async function createPaymentService(
 }
 
 
-/**
- * Cho frontend kiểm tra trạng thái thanh toán.
- */
 export async function getPaymentStatusService(appointmentId: string) {
   const payment = await prisma.payment.findUnique({
     where: { appointmentId },

@@ -4,12 +4,10 @@ export function generateAiInsights(
 
   const insights: string[] = [];
 
-  // TOTAL
 
   const totalAppointments =
     appointments.length;
 
-  // COMPLETED
 
   const completedAppointments =
     appointments.filter(
@@ -18,7 +16,6 @@ export function generateAiInsights(
         "COMPLETED"
     ).length;
 
-  // CANCELLED
 
   const cancelledAppointments =
     appointments.filter(
@@ -27,7 +24,6 @@ export function generateAiInsights(
         "CANCELLED"
     ).length;
 
-  // CANCEL RATE
 
   const cancelRate =
     totalAppointments > 0
@@ -37,7 +33,6 @@ export function generateAiInsights(
         ) * 100
       : 0;
 
-  // MORNING APPOINTMENTS
 
   const morningAppointments =
     appointments.filter(
@@ -53,7 +48,6 @@ export function generateAiInsights(
       }
     ).length;
 
-  // AI RULES
 
   if (cancelRate > 20) {
 
@@ -93,7 +87,6 @@ export function generateAiInsights(
 
   }
 
-  // DEFAULT
 
   if (insights.length === 0) {
 

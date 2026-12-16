@@ -23,11 +23,10 @@ function Header() {
   }, []);
 
   return (
-    <nav className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
-      scrolled
-        ? "bg-[#1d4ed8] shadow-lg shadow-blue-900/30"
-        : "bg-gradient-to-r from-[#1e40af] to-[#1d4ed8]"
-    }`}>
+    <nav className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${scrolled
+      ? "bg-[#1d4ed8] shadow-lg shadow-blue-900/30"
+      : "bg-gradient-to-r from-[#1e40af] to-[#1d4ed8]"
+      }`}>
       <div className="max-w-7xl mx-auto px-6">
         <div className="h-16 flex items-center justify-between">
           {/* Logo */}

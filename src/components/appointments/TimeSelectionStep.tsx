@@ -53,7 +53,7 @@ function TimeSelectionStep({
 
   const availableDates = getNext5Days();
 
-  // Tự động chọn ngày đầu tiên nếu chưa chọn để người dùng thấy ngay UI chọn giờ
+  // Tự động chọn ngày đầu tiên nếu chưa chọn
   useEffect(() => {
     if (!selectedDate && availableDates.length > 0) {
       onDateChange(availableDates[0]);

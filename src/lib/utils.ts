@@ -9,11 +9,9 @@ export function generateAvatar(name: string, gender: "MALE" | "FEMALE") {
   const username = name.replace(/\s+/g, "").toLowerCase();
   const base = "https://avatar.iran.liara.run/public";
   if (gender === "FEMALE") return `${base}/girl?username=${username}`;
-  // default to boy
   return `${base}/boy?username=${username}`;
 }
 
-// phone formatting function for US numbers - ai generated 🎉
 export const formatPhoneNumber = (value: string) => {
   if (!value) return value;
 
@@ -27,7 +25,6 @@ export const formatPhoneNumber = (value: string) => {
   return `(${phoneNumber.slice(0, 3)}) ${phoneNumber.slice(3, 6)}-${phoneNumber.slice(6, 10)}`;
 };
 
-//  ai generated 🎉
 export const getNext5Days = () => {
   const dates = [];
   const tomorrow = new Date();

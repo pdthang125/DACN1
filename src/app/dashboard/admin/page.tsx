@@ -6,6 +6,7 @@ import RecentAppointments from "@/components/admin/RecentAppointments";
 import AppointmentsChart from "@/components/admin/AppointmentsChart";
 import SystemStatus from "@/components/admin/SystemStatus";
 import { useState } from "react";
+import Link from "next/link";
 
 import AddDoctorDialog from "@/components/admin/AddDoctorDialog";
 
@@ -64,6 +65,20 @@ export default function AdminDashboardPage() {
               >
                 + Thêm bác sĩ
               </button>
+
+              <Link
+                href="/dashboard/admin/doctors"
+                className="inline-flex h-14 items-center rounded-2xl border border-blue-200 bg-white px-8 text-base font-bold text-blue-700 transition-colors hover:bg-blue-50"
+              >
+                Quản lý bác sĩ
+              </Link>
+
+              <Link
+                href="/dashboard/admin/refunds"
+                className="inline-flex h-14 items-center rounded-2xl border border-amber-200 bg-white px-8 text-base font-bold text-amber-700 transition-colors hover:bg-amber-50"
+              >
+                Hoàn cọc
+              </Link>
 
             </div>
 

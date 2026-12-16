@@ -1,6 +1,6 @@
 "use client";
 
-import { useCreateDoctor } from "@/hooks/use-doctors";
+import { useCreateDoctor, useEligibleDoctorUsers } from "@/hooks/use-doctors";
 import { Gender } from "@prisma/client";
 import { useState } from "react";
 
@@ -33,32 +33,23 @@ interface AddDoctorDialogProps {
   onClose: () => void;
 }
 
-function AddDoctorDialog({
-  isOpen,
-  onClose,
-}: AddDoctorDialogProps) {
+function AddDoctorDialog({ isOpen, onClose }: AddDoctorDialogProps) {
+  const [newDoctor, setNewDoctor] = useState({
+    name: "",
+    userId: "",
+    email: "",
+    phone: "",
+    speciality: "",
+    bio: "",
+    imageUrl: "/doctor/doctor1.png",
+    gender: "MALE" as Gender,
+    isActive: true,
+  });
 
-  const [newDoctor, setNewDoctor] =
-    useState({
-      name: "",
-      email: "",
-      phone: "",
-      speciality: "",
-      bio: "",
-      imageUrl:
-        "/doctor/doctor1.png",
-      gender: "MALE" as Gender,
-      isActive: true,
-    });
+  const createDoctorMutation = useCreateDoctor();
 
-  const createDoctorMutation =
-    useCreateDoctor();
-
-  const handlePhoneChange = (
-    value: string
-  ) => {
-    const formattedPhoneNumber =
-      formatPhoneNumber(value);
+  const handlePhoneChange = (value: string) => {
+    const formattedPhoneNumber = formatPhoneNumber(value);
 
     setNewDoctor({
       ...newDoctor,
@@ -71,7 +62,7 @@ function AddDoctorDialog({
       { ...newDoctor },
       {
         onSuccess: handleClose,
-      }
+      },
     );
   };
 
@@ -80,17 +71,22 @@ function AddDoctorDialog({
 
     setNewDoctor({
       name: "",
+      userId: "",
       email: "",
       phone: "",
       speciality: "",
       bio: "",
-      imageUrl:
-        "/doctor/doctor1.png",
+      imageUrl: "/doctor/doctor1.png",
       gender: "MALE",
       isActive: true,
     });
   };
-
+  const {
+    data: eligibleUsers = [],
+    isPending: usersLoading,
+    isError: usersError,
+    refetch: refetchUsers,
+  } = useEligibleDoctorUsers(isOpen);
   return (
     <Dialog
       open={isOpen}
@@ -99,11 +95,8 @@ function AddDoctorDialog({
       }}
     >
       <DialogContent className="sm:max-w-2xl">
-
         <DialogHeader>
-          <DialogTitle>
-            Thêm bác sĩ mới
-          </DialogTitle>
+          <DialogTitle>Thêm bác sĩ mới</DialogTitle>
 
           <DialogDescription>
             Thêm bác sĩ vào hệ thống SmileCare
@@ -111,41 +104,81 @@ function AddDoctorDialog({
         </DialogHeader>
 
         <div className="grid gap-5 py-4">
-
           {/* IMAGE URL */}
           <div className="space-y-2">
-            <Label>
-              Ảnh bác sĩ
-            </Label>
+            <Label>Ảnh bác sĩ</Label>
 
             <Input
               value={newDoctor.imageUrl}
               onChange={(e) =>
                 setNewDoctor({
                   ...newDoctor,
-                  imageUrl:
-                    e.target.value,
+                  imageUrl: e.target.value,
                 })
               }
               placeholder="/doctor/doctor1.png"
             />
           </div>
+          {usersError ? (
+            <div role="alert" className="text-sm text-red-600">
+              Không tải được tài khoản.
+              <button type="button" onClick={() => void refetchUsers()}>
+                Thử lại
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <Label htmlFor="doctor-account">Tài khoản bác sĩ *</Label>
 
+              <Select
+                value={newDoctor.userId}
+                disabled={
+                  usersLoading ||
+                  eligibleUsers.length === 0 ||
+                  createDoctorMutation.isPending
+                }
+                onValueChange={(userId) =>
+                  setNewDoctor((current) => ({ ...current, userId }))
+                }
+              >
+                <SelectTrigger id="doctor-account">
+                  <SelectValue
+                    placeholder={
+                      usersLoading
+                        ? "Đang tải tài khoản..."
+                        : "Chọn tài khoản bác sĩ"
+                    }
+                  />
+                </SelectTrigger>
+
+                <SelectContent>
+                  {eligibleUsers.map((user) => (
+                    <SelectItem key={user.id} value={user.id}>
+                      {user.email}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              {!usersLoading && eligibleUsers.length === 0 && (
+                <p className="text-sm text-slate-500">
+                  Chưa có tài khoản phù hợp. Bác sĩ cần đăng ký và đồng bộ tài
+                  khoản trước khi liên kết.
+                </p>
+              )}
+            </div>
+          )}
           {/* NAME + SPECIALITY */}
           <div className="grid grid-cols-2 gap-4">
-
             <div className="space-y-2">
-              <Label>
-                Họ tên *
-              </Label>
+              <Label>Họ tên *</Label>
 
               <Input
                 value={newDoctor.name}
                 onChange={(e) =>
                   setNewDoctor({
                     ...newDoctor,
-                    name:
-                      e.target.value,
+                    name: e.target.value,
                   })
                 }
                 placeholder="VD: Nguyễn Minh Anh"
@@ -153,25 +186,19 @@ function AddDoctorDialog({
             </div>
 
             <div className="space-y-2">
-              <Label>
-                Chuyên khoa *
-              </Label>
+              <Label>Chuyên khoa *</Label>
 
               <Input
-                value={
-                  newDoctor.speciality
-                }
+                value={newDoctor.speciality}
                 onChange={(e) =>
                   setNewDoctor({
                     ...newDoctor,
-                    speciality:
-                      e.target.value,
+                    speciality: e.target.value,
                   })
                 }
                 placeholder="VD: Chỉnh nha"
               />
             </div>
-
           </div>
 
           {/* EMAIL */}
@@ -184,8 +211,7 @@ function AddDoctorDialog({
               onChange={(e) =>
                 setNewDoctor({
                   ...newDoctor,
-                  email:
-                    e.target.value,
+                  email: e.target.value,
                 })
               }
               placeholder="doctor@gmail.com"
@@ -194,34 +220,25 @@ function AddDoctorDialog({
 
           {/* PHONE */}
           <div className="space-y-2">
-            <Label>
-              Số điện thoại
-            </Label>
+            <Label>Số điện thoại</Label>
 
             <Input
               value={newDoctor.phone}
-              onChange={(e) =>
-                handlePhoneChange(
-                  e.target.value
-                )
-              }
+              onChange={(e) => handlePhoneChange(e.target.value)}
               placeholder="0905123456"
             />
           </div>
 
           {/* BIO */}
           <div className="space-y-2">
-            <Label>
-              Giới thiệu bác sĩ
-            </Label>
+            <Label>Giới thiệu bác sĩ</Label>
 
             <Input
               value={newDoctor.bio}
               onChange={(e) =>
                 setNewDoctor({
                   ...newDoctor,
-                  bio:
-                    e.target.value,
+                  bio: e.target.value,
                 })
               }
               placeholder="Mô tả ngắn về bác sĩ..."
@@ -230,23 +247,15 @@ function AddDoctorDialog({
 
           {/* GENDER + STATUS */}
           <div className="grid grid-cols-2 gap-4">
-
             <div className="space-y-2">
-              <Label>
-                Giới tính
-              </Label>
+              <Label>Giới tính</Label>
 
               <Select
-                value={
-                  newDoctor.gender
-                }
-                onValueChange={(
-                  value
-                ) =>
+                value={newDoctor.gender}
+                onValueChange={(value) =>
                   setNewDoctor({
                     ...newDoctor,
-                    gender:
-                      value as Gender,
+                    gender: value as Gender,
                   })
                 }
               >
@@ -255,36 +264,22 @@ function AddDoctorDialog({
                 </SelectTrigger>
 
                 <SelectContent>
-                  <SelectItem value="MALE">
-                    Nam
-                  </SelectItem>
+                  <SelectItem value="MALE">Nam</SelectItem>
 
-                  <SelectItem value="FEMALE">
-                    Nữ
-                  </SelectItem>
+                  <SelectItem value="FEMALE">Nữ</SelectItem>
                 </SelectContent>
               </Select>
             </div>
 
             <div className="space-y-2">
-              <Label>
-                Trạng thái
-              </Label>
+              <Label>Trạng thái</Label>
 
               <Select
-                value={
-                  newDoctor.isActive
-                    ? "active"
-                    : "inactive"
-                }
-                onValueChange={(
-                  value
-                ) =>
+                value={newDoctor.isActive ? "active" : "inactive"}
+                onValueChange={(value) =>
                   setNewDoctor({
                     ...newDoctor,
-                    isActive:
-                      value ===
-                      "active",
+                    isActive: value === "active",
                   })
                 }
               >
@@ -293,27 +288,17 @@ function AddDoctorDialog({
                 </SelectTrigger>
 
                 <SelectContent>
-                  <SelectItem value="active">
-                    Đang hoạt động
-                  </SelectItem>
+                  <SelectItem value="active">Đang hoạt động</SelectItem>
 
-                  <SelectItem value="inactive">
-                    Tạm ngưng
-                  </SelectItem>
+                  <SelectItem value="inactive">Tạm ngưng</SelectItem>
                 </SelectContent>
               </Select>
             </div>
-
           </div>
-
         </div>
 
         <DialogFooter>
-
-          <Button
-            variant="outline"
-            onClick={handleClose}
-          >
+          <Button variant="outline" onClick={handleClose}>
             Huỷ
           </Button>
 
@@ -327,13 +312,9 @@ function AddDoctorDialog({
               createDoctorMutation.isPending
             }
           >
-            {createDoctorMutation.isPending
-              ? "Đang thêm..."
-              : "Thêm bác sĩ"}
+            {createDoctorMutation.isPending ? "Đang thêm..." : "Thêm bác sĩ"}
           </Button>
-
         </DialogFooter>
-
       </DialogContent>
     </Dialog>
   );

@@ -1,14 +1,17 @@
 "use server";
+import { requireRole } from "@/lib/authz";
 
 import {
   Gender,
 } from "@prisma/client";
+import { getEligibleDoctorUsersService, updateDoctorService, UpdateDoctorInput, getAvailableDoctorsService } from "@/lib/services/doctors.service";
 
 import { prisma } from "../prisma";
 
 import { generateAvatar } from "../utils";
 
 import { revalidatePath } from "next/cache";
+import { type CreateDoctorInput, createDoctorService } from "../services/doctors.service";
 
 export async function getDoctors() {
   try {
@@ -48,218 +51,23 @@ export async function getDoctors() {
   }
 }
 
-interface CreateDoctorInput {
-  name: string;
-  email: string;
-  phone: string;
-  speciality: string;
-  gender: Gender;
-  isActive: boolean;
+export async function createDoctor(input: CreateDoctorInput) {
+  const doctor = await createDoctorService(input);
 
-  bio?: string | null;
+  revalidatePath("/dashboard/admin");
+  revalidatePath("/dashboard/admin/doctors");
 
-  imageUrl?: string | null;
+  return doctor;
 }
 
-export async function createDoctor(
-  input: CreateDoctorInput
-) {
-  try {
-    if (
-      !input.name ||
-      !input.email
-    ) {
-      throw new Error(
-        "Name and email are required"
-      );
-    }
 
-    const doctor =
-      await prisma.doctor.create({
-        data: {
-          ...input,
-
-          bio: input.bio || "",
-
-          imageUrl:
-            input.imageUrl ||
-            generateAvatar(
-              input.name,
-              input.gender
-            ),
-        },
-      });
-
-    revalidatePath(
-      "/dashboard/admin"
-    );
-
-    return doctor;
-  } catch (error: any) {
-    console.error(
-      "Error creating doctor:",
-      error
-    );
-
-    if (
-      error?.code === "P2002"
-    ) {
-      throw new Error(
-        "A doctor with this email already exists"
-      );
-    }
-
-    throw new Error(
-      "Failed to create doctor"
-    );
-  }
+export async function updateDoctor(input: UpdateDoctorInput) {
+  return updateDoctorService(input);
 }
-
-interface UpdateDoctorInput
-  extends Partial<CreateDoctorInput> {
-  id: string;
-}
-
-export async function updateDoctor(
-  input: UpdateDoctorInput
-) {
-  try {
-    if (
-      !input.name ||
-      !input.email
-    ) {
-      throw new Error(
-        "Name and email are required"
-      );
-    }
-
-    const currentDoctor =
-      await prisma.doctor.findUnique(
-        {
-          where: {
-            id: input.id,
-          },
-
-          select: {
-            email: true,
-          },
-        }
-      );
-
-    if (!currentDoctor) {
-      throw new Error(
-        "Doctor not found"
-      );
-    }
-
-    if (
-      input.email !==
-      currentDoctor.email
-    ) {
-      const existingDoctor =
-        await prisma.doctor.findUnique(
-          {
-            where: {
-              email:
-                input.email,
-            },
-          }
-        );
-
-      if (existingDoctor) {
-        throw new Error(
-          "A doctor with this email already exists"
-        );
-      }
-    }
-
-    const doctor =
-      await prisma.doctor.update({
-        where: {
-          id: input.id,
-        },
-
-        data: {
-          name: input.name,
-
-          email:
-            input.email,
-
-          phone:
-            input.phone,
-
-          speciality:
-            input.speciality,
-
-          gender:
-            input.gender,
-
-          isActive:
-            input.isActive,
-
-          bio: input.bio,
-
-          imageUrl:
-            input.imageUrl ||
-            "/doctor/doctor1.png",
-        },
-      });
-
-    revalidatePath(
-      "/dashboard/admin"
-    );
-
-    return doctor;
-  } catch (error) {
-    console.error(
-      "Error updating doctor:",
-      error
-    );
-
-    throw new Error(
-      "Failed to update doctor"
-    );
-  }
-}
-
 export async function getAvailableDoctors() {
-  try {
-    const doctors =
-      await prisma.doctor.findMany({
-        where: {
-          isActive: true,
-        },
+  return getAvailableDoctorsService();
+}
 
-        include: {
-          _count: {
-            select: {
-              appointments: true,
-            },
-          },
-        },
-
-        orderBy: {
-          name: "asc",
-        },
-      });
-
-    return doctors.map(
-      (doctor) => ({
-        ...doctor,
-
-        appointmentCount:
-          doctor._count
-            .appointments,
-      })
-    );
-  } catch (error) {
-    console.error(
-      "Error fetching available doctors:",
-      error
-    );
-
-    throw new Error(
-      "Failed to fetch available doctors"
-    );
-  }
+export async function getEligibleDoctorUsers() {
+  return getEligibleDoctorUsersService();
 }

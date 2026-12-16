@@ -1,6 +1,32 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import type { AppointmentStatus } from "@prisma/client";
+import { toast } from "sonner";
+
+const STATUS_LABELS: Record<string, string> = {
+  PENDING_PAYMENT: "Chờ thanh toán",
+  CONFIRMED: "Đã xác nhận",
+  RESCHEDULE_PENDING: "Chờ dời lịch",
+  IN_PROGRESS: "Đang khám",
+  COMPLETED: "Hoàn thành",
+  CANCELLED: "Đã huỷ",
+  NO_SHOW: "Không đến",
+  EXPIRED: "Hết hạn",
+};
+
+// Phải khớp với các luồng mà updateAppointmentStatusService cho phép.
+const STATUS_TRANSITIONS: Record<string, AppointmentStatus[]> = {
+  PENDING_PAYMENT: ["CANCELLED"],
+  CONFIRMED: ["IN_PROGRESS", "NO_SHOW", "CANCELLED"],
+  IN_PROGRESS: ["COMPLETED"],
+};
+
+const STATUS_ERROR_MESSAGES: Record<string, string> = {
+  FORBIDDEN: "Bạn không có quyền thực hiện thao tác này",
+  UNAUTHORIZED: "Vui lòng đăng nhập lại",
+  INVALID_APPOINTMENT_STATUS_TRANSITION: "Không thể chuyển sang trạng thái này",
+};
 
 import {
   useGetAppointments,
@@ -447,35 +473,39 @@ function AppointmentsManagementPage() {
                             value={
                               appointment.status
                             }
+                            disabled={
+                              updateAppointmentMutation.isPending ||
+                              (STATUS_TRANSITIONS[appointment.status] ?? []).length === 0
+                            }
                             onChange={(e) =>
                               updateAppointmentMutation.mutate(
                                 {
-                                  id:
-                                    appointment.id,
-
-                                  status:
-                                    e.target
-                                      .value as
-                                    | "CONFIRMED"
-                                    | "COMPLETED"
-                                    | "CANCELLED",
+                                  id: appointment.id,
+                                  status: e.target.value as AppointmentStatus,
+                                },
+                                {
+                                  onError: (error) =>
+                                    toast.error(
+                                      STATUS_ERROR_MESSAGES[error.message] ??
+                                        "Không thể cập nhật trạng thái lịch hẹn",
+                                    ),
                                 }
                               )
                             }
-                            className="h-12 w-[160px] cursor-pointer rounded-2xl border border-slate-200 bg-white px-4 font-semibold shadow-xl shadow-slate-100 outline-none transition-all hover:border-blue-300 focus:border-blue-500"
+                            className="h-12 w-[160px] cursor-pointer rounded-2xl border border-slate-200 bg-white px-4 font-semibold shadow-xl shadow-slate-100 outline-none transition-all hover:border-blue-300 focus:border-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
                           >
 
-                            <option value="CONFIRMED">
-                              Đã xác nhận
+                            <option value={appointment.status} disabled>
+                              {STATUS_LABELS[appointment.status] ?? appointment.status}
                             </option>
 
-                            <option value="COMPLETED">
-                              Hoàn thành
-                            </option>
-
-                            <option value="CANCELLED">
-                              Đã huỷ
-                            </option>
+                            {(STATUS_TRANSITIONS[appointment.status] ?? []).map(
+                              (next) => (
+                                <option key={next} value={next}>
+                                  {STATUS_LABELS[next]}
+                                </option>
+                              ),
+                            )}
 
                           </select>
 

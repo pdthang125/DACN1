@@ -2,21 +2,18 @@ import { auth } from "@clerk/nextjs/server";
 import { AppointmentStatus, Prisma, UserRole } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getPaymentService } from "./sepay.service";
+import { sendConfirmedAppointmentEmail } from "./appointment-email.service";
 import {
   createPaymentService,
 } from "@/lib/services/payment.service";
+import { requireRole } from "@/lib/authz";
+import { expirePendingPayments } from "./payment-expiration.service";
+import {
+  CANCELLATION_REASON_MAX_LENGTH,
+  PATIENT_CANCELLATION_MIN_MS,
+} from "@/lib/constants/appointments";
 
-function occupyingAppointments(now: Date): Prisma.AppointmentWhereInput {
-  return {
-    OR: [
-      { status: { in: ["CONFIRMED", "IN_PROGRESS", "RESCHEDULE_PENDING"] } },
-      {
-        status: "PENDING_PAYMENT",
-        payment: { is: { status: "PENDING", expiresAt: { gt: now } } },
-      },
-    ],
-  };
-}
+
 interface AppointmentForView {
   startAt: Date;
   patient?: {
@@ -25,6 +22,12 @@ interface AppointmentForView {
     managedBy?: { email: string } | null;
   } | null;
   doctor?: { name: string; imageUrl?: string | null } | null;
+  service: {
+    id: string;
+    name: string;
+    durationMinutes: number;
+    price: Prisma.Decimal;
+  } | null;
 }
 
 export interface PatientInput {
@@ -45,6 +48,7 @@ export interface AvailableTimeSlot {
   time: string;
   available: boolean;
   reason?: string;
+  reasonCode?: "PAST" | "TIME_OFF" | "BOOKED";
 }
 
 export interface BookAppointmentRequest {
@@ -122,10 +126,34 @@ function getVietnamDayOfWeek(dateStr: string): number {
   };
   return weekdayMap[weekdayStr] ?? date.getDay();
 }
+function occupyingAppointments(now: Date): Prisma.AppointmentWhereInput {
+  return {
+    OR: [
+      { status: { in: ["CONFIRMED", "IN_PROGRESS", "RESCHEDULE_PENDING"] } },
+      {
+        status: "PENDING_PAYMENT",
+        payment: { is: { status: "PENDING", expiresAt: { gt: now } } },
+      },
+    ],
+  };
+}
+function serializeAppointment<
+  T extends Pick<AppointmentForView, "service">
+>(appointment: T) {
+  const { service, ...fields } = appointment;
+
+  return {
+    ...fields,
+    service: service
+      ? { ...service, price: service.price.toNumber() }
+      : null,
+  };
+}
 
 function transformAppointment<T extends AppointmentForView>(appointment: T) {
   return {
     ...appointment,
+     ...serializeAppointment(appointment),
     patientName: appointment.patient?.fullName ?? "",
     patientEmail: appointment.patient?.managedBy?.email ?? "",
     doctorName: appointment.doctor?.name ?? "",
@@ -148,7 +176,6 @@ async function requireAuthenticatedUser(): Promise<AuthenticatedUser> {
   return user;
 }
 
-/** Fetch appointments for the staff/admin appointment-management screen. */
 export async function getAppointmentsService() {
   const currentUser = await requireAuthenticatedUser();
   if (currentUser.role !== "ADMIN") throw new Error("FORBIDDEN");
@@ -172,9 +199,9 @@ export async function getAppointmentsService() {
   return appointments.map(transformAppointment);
 }
 
-/** Fetch appointments belonging to patient profiles managed by the signed-in user. */
 export async function getUserAppointmentsService() {
   const user = await requireAuthenticatedUser();
+  await expirePendingPayments(user.id);
 
   const appointments = await prisma.appointment.findMany({
     where: { patient: { managedById: user.id } },
@@ -197,7 +224,8 @@ export async function getUserAppointmentsService() {
   return appointments.map(({ payment, ...appointment }) => {
     const expiry = payment?.expiresAt;
     const waiting = appointment.status === AppointmentStatus.PENDING_PAYMENT && payment?.status === "PENDING";
-    const paymentExpired = waiting && !!expiry && expiry <= new Date();
+    const paymentExpired = appointment.status === "PENDING_PAYMENT" &&
+      (payment?.status === "EXPIRED" || (!!expiry && expiry <= new Date()));
     const instructions = waiting && payment && !paymentExpired
       ? { ...getPaymentService().paymentInstructions(payment), expiresAt: expiry?.toISOString() ?? null }
       : null;
@@ -205,7 +233,11 @@ export async function getUserAppointmentsService() {
       ...transformAppointment(appointment),
       service: appointment.service && { ...appointment.service, price: appointment.service.price.toNumber() },
       payment: instructions,
+      paymentExpiresAt: expiry?.toISOString() ?? null,
       paymentExpired,
+      depositPaid: payment?.status === "PAID",
+      depositAmount: payment ? payment.amount.toNumber() : null,
+      refundStatus: payment?.refundStatus ?? null,
     };
   });
 }
@@ -260,10 +292,6 @@ export async function getDoctorAvailableTimeSlotsService(
 ): Promise<AvailableTimeSlot[]> {
   if (!doctorId || !date) return [];
 
-  const { startOfDay: dayStart, endOfDay: dayEnd } =
-    getVietnamDayRange(date);
-
-  // 1. Kiểm tra bác sĩ có đang hoạt động không
   const doctor = await prisma.doctor.findUnique({
     where: { id: doctorId },
     select: { id: true, isActive: true },
@@ -272,7 +300,6 @@ export async function getDoctorAvailableTimeSlotsService(
     return [];
   }
 
-  // 2. Xác định thời lượng dịch vụ (phút)
   let durationMinutes = 30;
   if (serviceId) {
     const service = await prisma.service.findUnique({
@@ -290,9 +317,17 @@ export async function getDoctorAvailableTimeSlotsService(
     durationMinutes = service.durationMinutes;
   }
 
-  // 3. Lấy lịch làm việc định kỳ của bác sĩ theo thứ trong tuần
+  return computeDoctorSlots(prisma, doctorId, date, durationMinutes);
+}
+
+type DbClient = Prisma.TransactionClient;
+
+async function getDoctorDayWindow(db: DbClient, doctorId: string, date: string) {
+  const { startOfDay: dayStart, endOfDay: dayEnd } =
+    getVietnamDayRange(date);
+
   const dayOfWeek = getVietnamDayOfWeek(date);
-  const customSchedule = await prisma.doctorSchedule.findFirst({
+  const customSchedule = await db.doctorSchedule.findFirst({
     where: {
       doctorId,
       dayOfWeek,
@@ -306,15 +341,14 @@ export async function getDoctorAvailableTimeSlotsService(
     orderBy: { createdAt: "desc" },
   });
 
-  // Kiểm tra biến động lịch trong ngày (Override)
-  const scheduleOverride = await prisma.doctorScheduleOverride.findFirst({
+  const scheduleOverride = await db.doctorScheduleOverride.findFirst({
     where: {
       doctorId,
       date: dayStart,
     },
   });
 
-  // Cấu hình ca làm việc (ưu tiên Override -> Custom Schedule -> Mặc định phòng khám 08:30 - 17:30)
+  // Ưu tiên: override → lịch định kỳ → mặc định 08:30–17:30
   let startTime = customSchedule?.startTime || "08:30";
   let endTime = customSchedule?.endTime || "17:30";
   let breakStart = customSchedule?.breakStart || "12:00";
@@ -326,13 +360,62 @@ export async function getDoctorAvailableTimeSlotsService(
     if (scheduleOverride.endTime) endTime = scheduleOverride.endTime;
   }
 
-  const startMin = timeToMinutes(startTime);
-  const endMin = timeToMinutes(endTime);
-  const breakStartMin = breakStart ? timeToMinutes(breakStart) : null;
-  const breakEndMin = breakEnd ? timeToMinutes(breakEnd) : null;
+  return {
+    dayStart,
+    dayEnd,
+    startMin: timeToMinutes(startTime),
+    endMin: timeToMinutes(endTime),
+    breakStartMin: breakStart ? timeToMinutes(breakStart) : null,
+    breakEndMin: breakEnd ? timeToMinutes(breakEnd) : null,
+    slotDuration,
+  };
+}
 
-  // 4. Lấy các khoảng thời gian nghỉ phép / vắng mặt đã duyệt của bác sĩ
-  const timeOffs = await prisma.doctorTimeOff.findMany({
+/**
+ * Bác sĩ có nhận được ca [startAt, endAt) không: trong giờ làm, ngoài giờ nghỉ trưa,
+ * không nghỉ phép và không trùng lịch đang chiếm giờ.
+ */
+export async function isDoctorFreeFor(
+  db: DbClient,
+  doctorId: string,
+  startAt: Date,
+  endAt: Date,
+) {
+  const date = formatDateYYYYMMDD(startAt);
+  if (formatDateYYYYMMDD(new Date(endAt.getTime() - 1)) !== date) return false;
+
+  const window = await getDoctorDayWindow(db, doctorId, date);
+  const startMin = timeToMinutes(formatTimeHHmm(startAt));
+  const endMin = startMin + Math.round((endAt.getTime() - startAt.getTime()) / 60_000);
+  if (startMin < window.startMin || endMin > window.endMin) return false;
+  if (window.breakStartMin !== null && window.breakEndMin !== null &&
+      startMin < window.breakEndMin && endMin > window.breakStartMin) {
+    return false;
+  }
+
+  const overlap = { doctorId, startAt: { lt: endAt }, endAt: { gt: startAt } };
+  const [timeOff, appointment] = await Promise.all([
+    db.doctorTimeOff.findFirst({ where: { ...overlap, isApproved: true }, select: { id: true } }),
+    db.appointment.findFirst({
+      where: { ...overlap, ...occupyingAppointments(new Date()) },
+      select: { id: true },
+    }),
+  ]);
+  return !timeOff && !appointment;
+}
+
+/** Nhận `db` để luồng đặt lịch gọi lại trong transaction sau khi khóa bác sĩ. */
+async function computeDoctorSlots(
+  db: DbClient,
+  doctorId: string,
+  date: string,
+  durationMinutes: number,
+): Promise<AvailableTimeSlot[]> {
+  const {
+    dayStart, dayEnd, startMin, endMin, breakStartMin, breakEndMin, slotDuration,
+  } = await getDoctorDayWindow(db, doctorId, date);
+
+  const timeOffs = await db.doctorTimeOff.findMany({
     where: {
       doctorId,
       isApproved: true,
@@ -346,13 +429,14 @@ export async function getDoctorAvailableTimeSlotsService(
     },
   });
 
-  // 5. Lấy các lịch hẹn đã đặt trong ngày của bác sĩ
-  const bookedAppointments = await prisma.appointment.findMany({
+  // Tính cả lịch chờ cọc còn hạn vì đang giữ chỗ.
+  const now = new Date();
+  const bookedAppointments = await db.appointment.findMany({
     where: {
       doctorId,
       startAt: { lt: dayEnd },
       endAt: { gt: dayStart },
-      status: { in: ["CONFIRMED", "IN_PROGRESS", "RESCHEDULE_PENDING"] },
+      ...occupyingAppointments(now),
     },
     select: {
       startAt: true,
@@ -360,13 +444,10 @@ export async function getDoctorAvailableTimeSlotsService(
     },
   });
 
-  // 6. Sinh các khung giờ khám
   const slots: AvailableTimeSlot[] = [];
-  const now = new Date();
   const bookingBufferMs = 15 * 60 * 1000; // Đặt trước tối thiểu 15 phút
 
   for (let currentMin = startMin; currentMin + durationMinutes <= endMin; currentMin += slotDuration) {
-    // Bỏ qua nếu thời gian slot giao cắt với giờ nghỉ trưa
     if (breakStartMin !== null && breakEndMin !== null) {
       const slotOverlapBreak = currentMin < breakEndMin && (currentMin + durationMinutes) > breakStartMin;
       if (slotOverlapBreak) {
@@ -378,32 +459,34 @@ export async function getDoctorAvailableTimeSlotsService(
     const slotStart = parseDateTime(date, timeStr);
     const slotEnd = new Date(slotStart.getTime() + durationMinutes * 60_000);
 
-    // Kiểm tra giờ đã qua (nếu là ngày hôm nay)
     const isPast = slotStart.getTime() <= now.getTime() + bookingBufferMs;
 
-    // Kiểm tra trùng với lịch nghỉ phép của bác sĩ
     const isTimeOff = timeOffs.some(
       (to) => slotStart < to.endAt && slotEnd > to.startAt,
     );
 
-    // Kiểm tra trùng với lịch hẹn bệnh nhân khác đã đặt
     const isBooked = bookedAppointments.some(
       (app) => slotStart < app.endAt && slotEnd > app.startAt,
     );
 
     let reason: string | undefined = undefined;
+    let reasonCode: AvailableTimeSlot["reasonCode"];
     if (isPast) {
       reason = "Đã qua khung giờ khám";
+      reasonCode = "PAST";
     } else if (isTimeOff) {
       reason = "Bác sĩ nghỉ phép";
+      reasonCode = "TIME_OFF";
     } else if (isBooked) {
       reason = "Đã có người đặt";
+      reasonCode = "BOOKED";
     }
 
     slots.push({
       time: timeStr,
       available: !isPast && !isTimeOff && !isBooked,
       reason,
+      reasonCode,
     });
   }
 
@@ -438,8 +521,7 @@ export async function bookAppointmentService(
     throw new Error("APPOINTMENT_MUST_BE_IN_FUTURE");
   }
 
-  return prisma.$transaction(async (tx) => {
-    // 1. Lấy Patient
+  const bookingResult = await prisma.$transaction(async (tx) => {
     let patient = input.patientId
       ? await tx.patient.findFirst({
         where: {
@@ -482,7 +564,6 @@ export async function bookAppointmentService(
       throw new Error("PATIENT_PROFILE_NOT_FOUND");
     }
 
-    // 2. Lấy Doctor
     const doctor = await tx.doctor.findUnique({
       where: { id: input.doctorId },
       select: {
@@ -495,7 +576,6 @@ export async function bookAppointmentService(
       throw new Error("DOCTOR_NOT_AVAILABLE");
     }
 
-    // 3. Lấy Service để tính tiền và thời lượng
     const service = await tx.service.findUnique({
       where: { id: input.serviceId },
       select: {
@@ -513,17 +593,19 @@ export async function bookAppointmentService(
 
     if (
       service.durationMinutes <= 0 ||
-      service.price.lessThanOrEqualTo(0)
+      service.price.lessThan(0)
     ) {
       throw new Error("INVALID_SERVICE_CONFIGURATION");
     }
 
     const amount = service.price;
+    const amountNumber = amount.toNumber();
+    const isFreeService = amountNumber === 0;
 
-    // VietQR yêu cầu số tiền nguyên VND.
+    // VietQR yêu cầu số tiền nguyên dương VND cho dịch vụ có phí.
     if (
-      !Number.isSafeInteger(amount.toNumber()) ||
-      amount.toNumber() <= 0
+      !isFreeService &&
+      (!Number.isSafeInteger(amountNumber) || amountNumber <= 0)
     ) {
       throw new Error("INVALID_PAYMENT_AMOUNT");
     }
@@ -532,7 +614,39 @@ export async function bookAppointmentService(
       startAt.getTime() + service.durationMinutes * 60_000,
     );
 
-    // 4. Tạo Appointment
+    // Chống đặt trùng: khóa theo bác sĩ (dùng chung với luồng nghỉ phép) rồi kiểm tra lại giờ trống.
+    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${`booking:${doctor.id}`}, 0))`;
+
+    const requestedTime = formatTimeHHmm(startAt);
+    if (formatDateYYYYMMDD(startAt) !== input.date) {
+      throw new Error("SLOT_NOT_AVAILABLE");
+    }
+    const slots = await computeDoctorSlots(
+      tx,
+      doctor.id,
+      input.date,
+      service.durationMinutes,
+    );
+    const slot = slots.find((s) => s.time === requestedTime);
+    if (!slot) throw new Error("SLOT_NOT_AVAILABLE");
+    if (!slot.available) {
+      throw new Error(slot.reasonCode === "BOOKED" ? "SLOT_ALREADY_BOOKED" : "SLOT_NOT_AVAILABLE");
+    }
+
+    // Một hồ sơ bệnh nhân không được có hai lịch chồng giờ.
+    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${`patient:${patient.id}`}, 0))`;
+    const patientConflict = await tx.appointment.findFirst({
+      where: {
+        patientId: patient.id,
+        startAt: { lt: endAt },
+        endAt: { gt: startAt },
+        ...occupyingAppointments(new Date()),
+      },
+      select: { id: true },
+    });
+    if (patientConflict) throw new Error("PATIENT_TIME_CONFLICT");
+
+    // Dịch vụ miễn phí được xác nhận ngay.
     const appointment = await tx.appointment.create({
       data: {
         patientId: patient.id,
@@ -543,7 +657,7 @@ export async function bookAppointmentService(
         symptom: input.symptom || "Khám tổng quát",
         phoneNumber: input.phoneNumber || patient.phone || null,
         notes: input.notes ?? null,
-        status: "PENDING_PAYMENT",
+        status: isFreeService ? "CONFIRMED" : "PENDING_PAYMENT",
         ...(input.roomId ? { roomId: input.roomId } : {}),
       },
       include: {
@@ -580,40 +694,53 @@ export async function bookAppointmentService(
       },
     });
 
-    // 5. Tính hạn thanh toán
-    const paymentExpireMinutes = Number(
-      process.env.SEPAY_PAYMENT_EXPIRE_MINUTES || 15,
-    );
+    let paymentPayload: {
+      appointmentId: string;
+      amount: number;
+      qrUrl: string;
+      status: string;
+      expiresAt: string;
+    } | null = null;
 
-    if (
-      !Number.isSafeInteger(paymentExpireMinutes) ||
-      paymentExpireMinutes <= 0
-    ) {
-      throw new Error("SEPAY_PAYMENT_EXPIRE_MINUTES_INVALID");
+    if (!isFreeService) {
+      const paymentExpireMinutes = Number(
+        process.env.SEPAY_PAYMENT_EXPIRE_MINUTES || 15,
+      );
+
+      if (
+        !Number.isSafeInteger(paymentExpireMinutes) ||
+        paymentExpireMinutes <= 0
+      ) {
+        throw new Error("SEPAY_PAYMENT_EXPIRE_MINUTES_INVALID");
+      }
+
+      const now = new Date();
+
+      const expiresAt = new Date(
+        Math.min(
+          startAt.getTime(),
+          now.getTime() + paymentExpireMinutes * 60_000,
+        ),
+      );
+
+      const payment = await createPaymentService(
+        tx,
+        appointment.id,
+        amount,
+        expiresAt,
+      );
+
+      const paymentInfo = getPaymentService().paymentInstructions({
+        appointmentId: payment.paymentCode,
+        amount: payment.amount.toNumber(),
+      });
+
+      paymentPayload = {
+        ...paymentInfo,
+        status: payment.status,
+        expiresAt: payment.expiresAt.toISOString(),
+      };
     }
-
-    const now = new Date();
-
-    const expiresAt = new Date(
-      Math.min(
-        startAt.getTime(),
-        now.getTime() + paymentExpireMinutes * 60_000,
-      ),
-    );
-
-    // 6. Tạo Payment
-    const payment = await createPaymentService(
-      tx,
-      appointment.id,
-      amount,
-      expiresAt,
-    );
-
-    // 7. Sinh QR
-    const paymentInfo = getPaymentService().paymentInstructions({
-      appointmentId: payment.paymentCode,
-      amount: payment.amount.toNumber(),
-    });
 
     return {
       ...transformAppointment(appointment),
@@ -625,13 +752,15 @@ export async function bookAppointmentService(
         }
         : null,
 
-      payment: {
-        ...paymentInfo,
-        status: payment.status,
-        expiresAt: payment.expiresAt.toISOString(),
-      },
+      payment: paymentPayload,
     };
   });
+
+  if (bookingResult.status === "CONFIRMED") {
+    await sendConfirmedAppointmentEmail(bookingResult.id);
+  }
+
+  return bookingResult;
 }
 async function getAppointmentContext(appointmentId: string) {
   const appointment = await prisma.appointment.findUnique({
@@ -647,7 +776,57 @@ async function getAppointmentContext(appointmentId: string) {
   if (!appointment) throw new Error("APPOINTMENT_NOT_FOUND");
   return appointment;
 }
+export async function updateAppointmentStatusService(
+  appointmentId: string,
+  status: AppointmentStatus,
+): Promise<void> {
+  await requireRole("ADMIN");
 
+  if (!appointmentId?.trim()) {
+    throw new Error("APPOINTMENT_ID_REQUIRED");
+  }
+
+  if (!Object.values(AppointmentStatus).includes(status)) {
+    throw new Error("INVALID_APPOINTMENT_STATUS");
+  }
+
+  const appointment = await getAppointmentContext(appointmentId);
+
+  // Chọn lại trạng thái hiện tại được xem là thao tác thành công.
+  if (appointment.status === status) return;
+
+  switch (status) {
+    case AppointmentStatus.CANCELLED: {
+      if (
+        appointment.status !== AppointmentStatus.CONFIRMED &&
+        appointment.status !== AppointmentStatus.PENDING_PAYMENT
+      ) {
+        throw new Error("INVALID_APPOINTMENT_STATUS_TRANSITION");
+      }
+
+      await cancelAppointmentService({
+        appointmentId,
+        expectedStatus: appointment.status,
+      });
+      return;
+    }
+
+    case AppointmentStatus.IN_PROGRESS:
+      await startAppointmentService(appointmentId);
+      return;
+
+    case AppointmentStatus.COMPLETED:
+      await completeAppointmentService(appointmentId);
+      return;
+
+    case AppointmentStatus.NO_SHOW:
+      await markAppointmentNoShowService(appointmentId);
+      return;
+
+    default:
+      throw new Error("INVALID_APPOINTMENT_STATUS_TRANSITION");
+  }
+}
 function assertCanManageAppointment(
   user: AuthenticatedUser,
   appointment: Awaited<ReturnType<typeof getAppointmentContext>>,
@@ -680,14 +859,32 @@ async function transitionAppointmentStatus(args: {
     throw new Error("APPOINTMENT_NOT_STARTED_YET");
   }
 
+  const isCancellingConfirmed =
+    args.nextStatus === "CANCELLED" && args.expectedStatus === "CONFIRMED";
+
+  if (isCancellingConfirmed && user.role === "PATIENT" &&
+      appointment.startAt.getTime() - Date.now() < PATIENT_CANCELLATION_MIN_MS) {
+    throw new Error("CANCELLATION_DEADLINE_PASSED");
+  }
+
+  const cancellationReason =
+    args.cancellationReason?.trim().slice(0, CANCELLATION_REASON_MAX_LENGTH) || null;
+
   await prisma.$transaction(async (tx) => {
     if (args.expectedStatus === "PENDING_PAYMENT") {
       // Khóa bản ghi thanh toán trước, cùng thứ tự với webhook SePay.
-      const payment = await tx.payment.updateMany({
+      await tx.$queryRaw`SELECT id FROM payments WHERE "appointmentId" = ${args.appointmentId} FOR UPDATE`;
+      const currentPayment = await tx.payment.findUnique({
+        where: { appointmentId: args.appointmentId },
+        select: { status: true },
+      });
+      if (currentPayment && !["PENDING", "FAILED", "EXPIRED"].includes(currentPayment.status)) {
+        throw new Error("PAYMENT_STATUS_CHANGED");
+      }
+      await tx.payment.updateMany({
         where: { appointmentId: args.appointmentId, status: "PENDING" },
         data: { status: "FAILED" },
       });
-      if (payment.count === 0) throw new Error("PAYMENT_STATUS_CHANGED");
     }
 
     const result = await tx.appointment.updateMany({
@@ -696,7 +893,7 @@ async function transitionAppointmentStatus(args: {
         status: args.nextStatus,
         ...(args.nextStatus === "CANCELLED"
           ? {
-            cancellationReason: args.cancellationReason ?? null,
+            cancellationReason,
             cancelledAt: new Date(),
             cancelledByRole: args.cancelledByRole ?? user.role,
           }
@@ -704,6 +901,25 @@ async function transitionAppointmentStatus(args: {
       },
     });
     if (result.count === 0) throw new Error("APPOINTMENT_STATUS_CHANGED_CONCURRENTLY");
+
+    if (isCancellingConfirmed) {
+      // Lịch đã cọc bị hủy: tạo yêu cầu hoàn cọc.
+      const refund = await tx.payment.updateMany({
+        where: { appointmentId: args.appointmentId, status: "PAID", refundStatus: null },
+        data: { refundStatus: "PENDING", refundRequestedAt: new Date() },
+      });
+
+      await tx.notification.create({
+        data: {
+          userId: appointment.patient.managedById,
+          type: "APPOINTMENT_CANCELLED",
+          title: "Lịch hẹn đã được hủy",
+          message: `Lịch hẹn lúc ${formatTimeHHmm(appointment.startAt)} ngày ${formatDateYYYYMMDD(appointment.startAt)} đã được hủy.` +
+            (refund.count > 0 ? " Tiền cọc đang chờ phòng khám hoàn lại." : ""),
+          link: "/appointments",
+        },
+      });
+    }
   });
 
   if (args.expectedStatus === "PENDING_PAYMENT") return;
@@ -785,13 +1001,28 @@ async function transitionAppointmentStatusForStaff(args: {
     throw new Error("APPOINTMENT_NOT_STARTED_YET");
   }
 
+  if (args.nextStatus === "COMPLETED") {
+    const record = await prisma.medicalRecord.findUnique({
+      where: { appointmentId: args.appointmentId },
+      select: { diagnosis: true, treatment: true },
+    });
+    if (!record?.diagnosis.trim() || !record.treatment.trim()) {
+      throw new Error("MEDICAL_RECORD_REQUIRED");
+    }
+  }
+
   const result = await prisma.appointment.updateMany({
-    where: { id: args.appointmentId, status: args.expectedStatus },
+    where: {
+      id: args.appointmentId,
+      status: args.expectedStatus,
+      ...(!isAdmin ? { doctor: { userId: user.id } } : {}),
+      ...(args.nextStatus === "NO_SHOW" ? { startAt: { lte: new Date() } } : {}),
+    },
     data: { status: args.nextStatus },
   });
   if (result.count === 0) throw new Error("APPOINTMENT_STATUS_CHANGED_CONCURRENTLY");
 
-  return prisma.appointment.findUnique({
+  const updatedAppointment = await prisma.appointment.findUnique({
     where: { id: args.appointmentId },
     include: {
       patient: {
@@ -806,6 +1037,7 @@ async function transitionAppointmentStatusForStaff(args: {
       room: { select: { id: true, name: true, roomNumber: true } },
     },
   });
+  return updatedAppointment ? serializeAppointment(updatedAppointment) : null;
 }
 
 function getVietnamDayRange(dateStr: string) {

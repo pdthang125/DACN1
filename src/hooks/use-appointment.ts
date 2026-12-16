@@ -12,6 +12,8 @@ import {
   completeAppointment,
   markAppointmentNoShow,
 } from "@/lib/actions/appointments";
+import { AppointmentStatus } from "@prisma/client";
+import { updateAppointmentStatus } from "@/lib/actions/admin";
 
 import {
   useMutation,
@@ -28,7 +30,6 @@ export const appointmentKeys = {
     ["getBookedTimeSlots", doctorId, date, serviceId || ""] as const,
 };
 
-// Lấy danh sách lịch hẹn cho màn hình quản lý
 export function useGetAppointments() {
   return useQuery({
     queryKey: appointmentKeys.all,
@@ -36,7 +37,32 @@ export function useGetAppointments() {
   });
 }
 
-// Lấy toàn bộ các khung giờ và trạng thái rảnh/bận của bác sĩ từ BE
+export function useUpdateAppointmentStatus() {
+  const invalidateAppointments = useInvalidateAppointments();
+
+  return useMutation({
+    mutationFn: async ({
+      id,
+      status,
+    }: {
+      id: string;
+      status: AppointmentStatus;
+    }) => {
+      const result = await updateAppointmentStatus(id, status);
+
+      if (!result.success) {
+        throw new Error(result.error);
+      }
+
+      return result;
+    },
+    onSuccess: invalidateAppointments,
+    onError: (error) => {
+      console.error("Failed to update appointment status:", error);
+    },
+  });
+}
+
 export function useDoctorAvailableSlots(
   doctorId: string,
   date: string,
@@ -49,7 +75,7 @@ export function useDoctorAvailableSlots(
   });
 }
 
-// Lấy khung giờ đã đặt theo bác sĩ và ngày (dành cho tương thích ngược)
+// Giữ để tương thích ngược.
 export function useBookedTimeSlots(
   doctorId: string,
   date: string,
@@ -62,7 +88,6 @@ export function useBookedTimeSlots(
   });
 }
 
-// Lấy lịch hẹn của người dùng hiện tại
 export function useUserAppointments() {
   return useQuery({
     queryKey: appointmentKeys.user,
@@ -74,12 +99,14 @@ export function useUserAppointments() {
   });
 }
 
-// Hàm dùng chung để invalidate cache lịch hẹn
 function useInvalidateAppointments() {
   const queryClient = useQueryClient();
 
   return async () => {
     await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: ["own-doctor-schedule"],
+      }),
       queryClient.invalidateQueries({
         queryKey: appointmentKeys.all,
       }),
@@ -96,27 +123,28 @@ function useInvalidateAppointments() {
   };
 }
 
-// Đặt lịch hẹn
 export function useBookAppointment() {
   const invalidateAppointments = useInvalidateAppointments();
 
   return useMutation({
     mutationFn: bookAppointment,
-    onSuccess: (result) => {
-      if (result.ok) return invalidateAppointments();
-    },
+    // Tải lại cả khi thất bại để cập nhật giờ trống.
+    onSuccess: () => invalidateAppointments(),
     onError: (error) => {
       console.error("Failed to book appointment:", error);
     },
   });
 }
 
-// Hủy lịch hẹn
 export function useCancelAppointment() {
   const invalidateAppointments = useInvalidateAppointments();
 
   return useMutation({
-    mutationFn: cancelAppointment,
+    mutationFn: async (input: Parameters<typeof cancelAppointment>[0]) => {
+      const result = await cancelAppointment(input);
+      if (!result.ok) throw new Error(result.error);
+      return result;
+    },
     onSuccess: invalidateAppointments,
     onError: (error) => {
       console.error("Failed to cancel appointment:", error);
@@ -124,7 +152,6 @@ export function useCancelAppointment() {
   });
 }
 
-// Bắt đầu khám
 export function useStartAppointment() {
   const invalidateAppointments = useInvalidateAppointments();
 
@@ -137,7 +164,6 @@ export function useStartAppointment() {
   });
 }
 
-// Hoàn thành khám
 export function useCompleteAppointment() {
   const invalidateAppointments = useInvalidateAppointments();
 
@@ -150,7 +176,6 @@ export function useCompleteAppointment() {
   });
 }
 
-// Đánh dấu bệnh nhân không đến
 export function useMarkAppointmentNoShow() {
   const invalidateAppointments = useInvalidateAppointments();
 

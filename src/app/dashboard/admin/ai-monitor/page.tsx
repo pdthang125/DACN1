@@ -82,7 +82,6 @@ function AiMonitorPage() {
   const currentMonth =
     new Date().getMonth() + 1;
 
-  // TOTAL APPOINTMENTS 😎🔥
 
   const currentAppointments =
     appointments.length;
@@ -112,15 +111,12 @@ function AiMonitorPage() {
 
 
 
-  // COMPLETED 😎🔥
 
 
 
-  // CANCELLED 😎🔥
 
 
 
-  // AI ANALYTICS 😎🔥
 
   const completionRate =
     currentAppointments > 0
@@ -134,13 +130,11 @@ function AiMonitorPage() {
       currentAppointments
       : 0;
 
-  // AI GROWTH SCORE 😎🔥
 
   const growthFactor =
     completionRate * 3 -
     cancelRate * 2;
 
-  // AI FORECAST DATA 😎🔥
 
   const predictionData = Array.from(
     { length: 12 },
@@ -148,7 +142,6 @@ function AiMonitorPage() {
 
       const month = index + 1;
 
-      // PAST MONTHS 😎🔥
 
       if (month < currentMonth) {
 
@@ -159,7 +152,6 @@ function AiMonitorPage() {
 
       }
 
-      // CURRENT MONTH 😎🔥
 
       if (month === currentMonth) {
 
@@ -171,7 +163,6 @@ function AiMonitorPage() {
 
       }
 
-      // FUTURE PREDICTION 😎🔥
 
       const predictedValue =
         Math.max(
