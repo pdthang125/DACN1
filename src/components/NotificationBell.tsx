@@ -32,7 +32,7 @@ export function NotificationBell() {
       setNotifications(list);
       setUnreadCount(data.unreadCount || 0);
 
-      // Nếu có thông báo mới chưa đọc vừa sinh ra -> bật Toast Alert ngay trên màn hình
+      // Có thông báo chưa đọc mới thì hiện toast
       if (list.length > 0) {
         const newest = list[0];
         if (!isInitial && latestIdRef.current && newest.id !== latestIdRef.current && !newest.isRead) {

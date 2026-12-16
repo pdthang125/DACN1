@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { prisma } from "@/lib/prisma";
 
-// Lấy danh sách thông báo của user hiện tại
 export async function GET() {
   const { userId: clerkId } = await auth();
   if (!clerkId) {
@@ -28,7 +27,6 @@ export async function GET() {
   return NextResponse.json({ notifications, unreadCount });
 }
 
-// Đánh dấu 1 thông báo hoặc tất cả là đã đọc
 export async function PATCH(req: Request) {
   const { userId: clerkId } = await auth();
   if (!clerkId) {
@@ -48,7 +46,6 @@ export async function PATCH(req: Request) {
       data: { isRead: true },
     });
   } else {
-    // Đánh dấu tất cả là đã đọc
     await prisma.notification.updateMany({
       where: { userId: user.id, isRead: false },
       data: { isRead: true },
