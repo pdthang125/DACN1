@@ -1,10 +1,13 @@
 import Sidebar from "@/components/admin/Sidebar";
+import { requirePageRole } from "@/lib/authz";
 
-export default function AdminLayout({
+export default async function AdminLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  await requirePageRole("ADMIN");
+
   return (
     <div className="min-h-screen bg-slate-100 flex">
       <Sidebar />
