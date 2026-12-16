@@ -47,13 +47,25 @@ export async function getBookedTimeSlots(
   return getBookedTimeSlotsService(doctorId, date, serviceId);
 }
 
+const BOOKING_ERROR_CODE_LIST = [
+  "SERVICE_NOT_AVAILABLE",
+  "SLOT_ALREADY_BOOKED",
+  "SLOT_NOT_AVAILABLE",
+  "PATIENT_TIME_CONFLICT",
+  "DOCTOR_NOT_AVAILABLE",
+  "APPOINTMENT_MUST_BE_IN_FUTURE",
+] as const;
+type BookingErrorCode = (typeof BOOKING_ERROR_CODE_LIST)[number];
+const BOOKING_ERROR_CODES = new Set<string>(BOOKING_ERROR_CODE_LIST);
+
 export async function bookAppointment(input: BookAppointmentRequest) {
   try {
     const appointment = await bookAppointmentService(input);
     return { ok: true, appointment } as const;
   } catch (error) {
-    if (error instanceof Error && error.message === "SERVICE_NOT_AVAILABLE") {
-      return { ok: false, code: "SERVICE_NOT_AVAILABLE" } as const;
+    // Next.js che thông điệp lỗi ở production nên trả về mã lỗi.
+    if (error instanceof Error && BOOKING_ERROR_CODES.has(error.message)) {
+      return { ok: false, code: error.message as BookingErrorCode } as const;
     }
     throw error;
   }
@@ -64,7 +76,17 @@ export async function cancelAppointment(input: {
   cancellationReason?: string;
   expectedStatus?: "CONFIRMED" | "PENDING_PAYMENT";
 }) {
-  return cancelAppointmentService(input);
+  // Next.js che thông điệp lỗi ở production nên trả về mã lỗi.
+  try {
+    await cancelAppointmentService(input);
+    return { ok: true as const };
+  } catch (error) {
+    console.error("Failed to cancel appointment:", error);
+    return {
+      ok: false as const,
+      error: error instanceof Error ? error.message : "UNKNOWN_ERROR",
+    };
+  }
 }
 
 export async function startAppointment(appointmentId: string) {

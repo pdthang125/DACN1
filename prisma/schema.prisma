@@ -302,7 +302,6 @@ enum RefundStatus {
 model Appointment {
   id                 String            @id @default(cuid())
   
-  // Dùng DateTime đầy đủ (Timestamp) để index và so sánh thời gian cực nhanh
   startAt            DateTime          // 2026-10-30T09:00:00.000Z
   endAt              DateTime          // 2026-10-30T09:45:00.000Z
   
@@ -365,8 +364,7 @@ model MedicalRecord {
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
 
-  // Mỗi lịch hẹn có tối đa một bệnh án.
-  // Patient và Doctor được truy xuất thông qua Appointment để tránh dữ liệu trùng lặp.
+  // Patient và Doctor lấy qua Appointment để tránh trùng dữ liệu.
   appointmentId String      @unique
   appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
 
@@ -422,6 +420,12 @@ model Payment {
 
   expiresAt     DateTime
   paidAt        DateTime?
+
+  // Hoàn cọc thủ công khi lịch đã thanh toán bị hủy
+  refundStatus      RefundStatus?
+  refundRequestedAt DateTime?
+  refundedAt        DateTime?
+  refundNote        String?   // Mã giao dịch hoàn tiền hoặc lý do thất bại
 
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt
