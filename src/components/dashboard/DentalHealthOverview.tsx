@@ -1,79 +1,70 @@
 import { getUserAppointmentStats } from "@/lib/actions/appointments";
 import { currentUser } from "@clerk/nextjs/server";
-import { Card, CardContent } from "../ui/card";
-import { BrainIcon, MessageSquareIcon, CalendarIcon, ActivityIcon, TrendingUpIcon } from "lucide-react";
-import { format } from "date-fns";
-import Link from "next/link";
-import { Button } from "../ui/button";
+import {
+  Activity,
+  CalendarDays,
+  CalendarCheck,
+  HeartPulse,
+} from "lucide-react";
 
-async function DentalHealthOverview() {
-  const appointmentStats = await getUserAppointmentStats();
-  const user = await currentUser();
-
-  const stats = [
-    { label: "Đã khám", value: appointmentStats.completedAppointments, icon: ActivityIcon, color: "text-blue-600", bg: "bg-blue-50" },
-    { label: "Tổng lịch hẹn", value: appointmentStats.totalAppointments, icon: CalendarIcon, color: "text-emerald-600", bg: "bg-emerald-50" },
-    { label: "Thành viên từ", value: format(new Date(user?.createdAt!), "MM/yyyy"), icon: TrendingUpIcon, color: "text-amber-600", bg: "bg-amber-50" },
+export default async function DentalHealthOverview() {
+  const [stats, user] = await Promise.all([
+    getUserAppointmentStats(),
+    currentUser(),
+  ]);
+  const values = [
+    {
+      label: "Buổi khám hoàn thành",
+      value: stats.completedAppointments,
+      icon: Activity,
+    },
+    {
+      label: "Tổng lịch hẹn",
+      value: stats.totalAppointments,
+      icon: CalendarDays,
+    },
+    {
+      label: "Thành viên từ",
+      value: user
+        ? new Date(user.createdAt).toLocaleDateString("vi-VN", {
+            timeZone: "Asia/Ho_Chi_Minh",
+            month: "2-digit",
+            year: "numeric",
+          })
+        : "—",
+      icon: CalendarCheck,
+    },
   ];
-
   return (
-    <Card className="lg:col-span-2 border-slate-100 shadow-xl shadow-blue-900/5 rounded-[2.5rem] overflow-hidden">
-      <CardContent className="p-8 md:p-10 space-y-10">
-        <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="size-10 bg-blue-600 rounded-xl flex items-center justify-center shadow-lg shadow-blue-200">
-                <BrainIcon className="size-5 text-white" />
-              </div>
-              <div>
-                <h3 className="text-xl font-black text-slate-900 tracking-tight">Hồ sơ Sức khỏe</h3>
-                <p className="text-xs text-slate-500 font-medium tracking-wide">Hành trình chăm sóc răng miệng</p>
-              </div>
-            </div>
+    <section
+      aria-label="Hồ sơ sức khỏe"
+      className="relative z-10 mx-auto -mt-12 max-w-6xl rounded-2xl border border-white bg-white px-6 py-6 shadow-[0_16px_60px_-20px_rgba(37,71,232,0.25)] lg:px-8"
+    >
+      <div className="grid gap-6 sm:grid-cols-3 lg:grid-cols-[1.1fr_repeat(3,1fr)]">
+        <div className="flex items-center gap-3 sm:col-span-3 lg:col-span-1">
+          <div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-blue-700">
+            <HeartPulse className="size-6" />
+          </div>
+          <h2 className="text-base font-bold leading-6 text-[#101b46]">
+            Hồ sơ
+            <br className="hidden lg:block" /> sức khỏe
+          </h2>
         </div>
-
-        <div className="grid md:grid-cols-3 gap-6">
-          {stats.map((stat) => (
-            <div key={stat.label} className={`${stat.bg} p-6 rounded-3xl border border-white shadow-sm flex flex-col items-center text-center space-y-2 group transition-transform hover:-translate-y-1`}>
-              <stat.icon className={`size-5 ${stat.color} mb-1`} />
-              <div className="text-3xl font-black text-slate-900 tracking-tight">
-                {stat.value}
-              </div>
-              <div className="text-[10px] font-black uppercase tracking-widest text-slate-400">{stat.label}</div>
-            </div>
-          ))}
-        </div>
-
-        <div className="relative p-6 md:p-8 bg-slate-900 rounded-[2rem] overflow-hidden group">
-          {/* Decoration */}
-          <div className="absolute top-0 right-0 size-32 bg-blue-500/20 rounded-full blur-3xl" />
-          
-          <div className="relative z-10 flex flex-col md:flex-row items-center gap-6">
-            <div className="size-14 bg-white/10 backdrop-blur-md rounded-2xl flex items-center justify-center shrink-0">
-              <MessageSquareIcon className="size-6 text-blue-400" />
-            </div>
-            <div className="flex-1 text-center md:text-left space-y-1">
-              <h4 className="text-lg font-black text-white">Bạn cần trợ giúp ngay?</h4>
-              <p className="text-sm text-slate-400 font-medium">
-                Sử dụng AI để tư vấn triệu chứng hoặc đặt lịch khám chuyên khoa nhanh chóng.
+        {values.map(({ label, value, icon: Icon }) => (
+          <div
+            key={label}
+            className="flex items-center gap-4 border-t border-slate-100 pt-5 sm:border-t-0 sm:pt-0 lg:border-l lg:pl-6"
+          >
+            <Icon className="size-6 shrink-0 text-[#2547e8]" />
+            <div>
+              <p className="text-2xl font-bold tracking-tight text-[#101b46]">
+                {value}
               </p>
-            </div>
-            <div className="flex gap-3">
-              <Link href="/voice">
-                <Button size="sm" className="h-10 px-5 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-xl shadow-lg">
-                  Chat AI
-                </Button>
-              </Link>
-              <Link href="/appointments">
-                <Button size="sm" variant="outline" className="h-10 px-5 border-white/20 text-white hover:bg-white/5 font-bold rounded-xl">
-                  Đặt lịch
-                </Button>
-              </Link>
+              <p className="mt-1 text-xs text-slate-500">{label}</p>
             </div>
           </div>
-        </div>
-      </CardContent>
-    </Card>
+        ))}
+      </div>
+    </section>
   );
 }
-
-export default DentalHealthOverview;
