@@ -3,28 +3,16 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  LayoutDashboard,
   CalendarDays,
-  ClipboardList,
   LogOut,
 } from "lucide-react";
 import { SignOutButton } from "@clerk/nextjs";
 
 const menuItems = [
   {
-    title: "Tổng quan",
-    href: "/dashboard/doctor",
-    icon: LayoutDashboard,
-  },
-  {
     title: "Lịch làm việc",
-    href: "/dashboard/doctor/schedule",
+    href: "/dashboard/doctor",
     icon: CalendarDays,
-  },
-  {
-    title: "Lịch hẹn",
-    href: "/dashboard/doctor/appointments",
-    icon: ClipboardList,
   },
 ];
 
@@ -45,17 +33,15 @@ export default function Sidebar() {
       </div>
 
       {/* Menu */}
-      <nav className="flex-1 p-4 space-y-2">
+      <nav aria-label="Điều hướng bác sĩ" className="flex-1 p-4 space-y-2">
         {menuItems.map((item) => {
-          const isActive =
-            item.href === "/dashboard/doctor"
-              ? pathname === item.href
-              : pathname.startsWith(item.href);
+          const isActive = pathname === item.href;
 
           return (
             <Link
               key={item.title}
               href={item.href}
+              aria-current={isActive ? "page" : undefined}
               className={`flex items-center gap-3 px-5 py-4 rounded-2xl transition-all font-semibold ${
                 isActive
                   ? "bg-blue-600 text-white shadow-lg shadow-blue-200"
