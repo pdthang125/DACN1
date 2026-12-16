@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
 export async function GET(req: Request) {
-  // Kiểm tra khóa bảo mật Cron
   const authHeader = req.headers.get("authorization");
   if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -13,7 +12,6 @@ export async function GET(req: Request) {
   const in12Hours = new Date(now.getTime() + 12 * 60 * 60 * 1000);
   const in24Hours = new Date(now.getTime() + 24 * 60 * 60 * 1000);
 
-  // Chỉ lấy các lịch hẹn ĐÃ CỌC (CONFIRMED) trong vòng 24h tới
   const upcomingAppointments = await prisma.appointment.findMany({
     where: {
       status: "CONFIRMED",
