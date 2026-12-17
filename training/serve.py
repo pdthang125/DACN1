@@ -10,8 +10,9 @@ from pydantic import BaseModel
 from transformers import AutoTokenizer, AutoModelForCausalLM
 from peft import PeftModel
 import uvicorn
+from pathlib import Path
 
-MODEL_DIR = "./dentwise-model"
+MODEL_DIR = Path(__file__).parent / "dentwise-model"
 BASE_MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
 
 app = FastAPI(title="DentWise AI Server")
