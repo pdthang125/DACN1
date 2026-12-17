@@ -65,7 +65,6 @@ function DoctorsManagement() {
     null
   );
 
-  // OPEN DETAILS
   const handleOpenDoctorDetails = (
     doctor: Doctor
   ) => {
@@ -74,7 +73,6 @@ function DoctorsManagement() {
     setIsDetailsOpen(true);
   };
 
-  // OPEN EDIT
   const handleEditDoctor = (
     doctor: Doctor
   ) => {
@@ -83,7 +81,6 @@ function DoctorsManagement() {
     setIsEditDialogOpen(true);
   };
 
-  // CLOSE EDIT
   const handleCloseEditDialog = () => {
     setIsEditDialogOpen(false);
 

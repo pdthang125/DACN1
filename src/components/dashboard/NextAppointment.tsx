@@ -1,103 +1,73 @@
 import { getUserAppointments } from "@/lib/actions/appointments";
-import { format, isAfter, isSameDay, parseISO } from "date-fns";
 import NoNextAppointments from "./NoNextAppointments";
-import { Card, CardContent } from "../ui/card";
-import { CalendarIcon, ClockIcon, UserIcon, MapPinIcon, ShieldCheckIcon, ArrowRightIcon } from "lucide-react";
+import { CalendarDays, Clock3, ArrowRight, Check } from "lucide-react";
+import Link from "next/link";
 
-async function NextAppointment() {
+export default async function NextAppointment() {
   const appointments = await getUserAppointments();
-
-  const upcomingAppointments =
-    appointments?.filter((appointment) => {
-      const appointmentDate = parseISO(appointment.date);
-      const today = new Date();
-      const isUpcoming = isSameDay(appointmentDate, today) || isAfter(appointmentDate, today);
-      return isUpcoming && appointment.status === "CONFIRMED";
-    }) || [];
-
-  const nextAppointment = upcomingAppointments[0];
-
-  if (!nextAppointment) return <NoNextAppointments />;
-
-  const appointmentDate = parseISO(nextAppointment.date);
-  const formattedDate = format(appointmentDate, "dd/MM/yyyy");
-  const isToday = isSameDay(appointmentDate, new Date());
+  const now = new Date();
+  const next = appointments
+    .filter(
+      (appointment) =>
+        appointment.status === "CONFIRMED" &&
+        new Date(appointment.startAt) > now,
+    )
+    .sort(
+      (a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime(),
+    )[0];
+  if (!next) return <NoNextAppointments />;
 
   return (
-    <Card className="relative overflow-hidden border-slate-100 shadow-xl shadow-blue-900/5 rounded-[2.5rem] bg-white group hover:shadow-2xl transition-all duration-500">
-      {/* Accent bar */}
-      <div className="absolute top-0 left-0 right-0 h-1.5 bg-blue-600" />
-      
-      <CardContent className="p-8 space-y-8">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-             <div className="size-10 bg-blue-50 rounded-xl flex items-center justify-center">
-                <CalendarIcon className="size-5 text-blue-600" />
-             </div>
-             <h3 className="font-black text-slate-900 tracking-tight">Lịch hẹn sắp tới</h3>
-          </div>
-          <div className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest ${
-            isToday ? "bg-rose-50 text-rose-600" : "bg-emerald-50 text-emerald-600"
-          }`}>
-             {isToday ? "Hôm nay" : "Sắp tới"}
-          </div>
+    <article className="flex flex-col rounded-[28px] border border-blue-100 bg-white p-7 sm:p-8">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-xl font-bold text-[#101b46]">Lịch hẹn sắp tới</h2>
+        <CalendarDays className="size-5 text-blue-600" />
+      </div>
+      <div className="my-6 flex items-center gap-3">
+        <img
+          src={next.doctorImageUrl || "/doctor/doctor1.png"}
+          alt=""
+          className="size-12 rounded-full object-cover"
+        />
+        <div>
+          <h3 className="font-semibold text-slate-900">{next.doctorName}</h3>
+          <p className="mt-1 text-sm text-slate-500">
+            {next.service?.name ?? "Khám nha khoa"}
+          </p>
         </div>
-
-        {/* Doctor Info Card */}
-        <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100 flex items-center gap-4">
-          <div className="size-12 rounded-xl bg-white border border-slate-100 flex items-center justify-center shrink-0 shadow-sm overflow-hidden">
-             <img src={nextAppointment.doctorImageUrl || "https://github.com/shadcn.png"} alt="Doctor" className="size-full object-cover" />
-          </div>
-          <div>
-            <p className="font-black text-slate-900 text-sm leading-tight">{nextAppointment.doctorName}</p>
-            <p className="text-[10px] font-bold text-blue-600 uppercase tracking-widest mt-0.5">{nextAppointment.reason}</p>
-          </div>
-        </div>
-
-        {/* Details List */}
-        <div className="space-y-4">
-          <div className="flex items-center gap-4">
-            <div className="size-9 bg-slate-50 rounded-xl flex items-center justify-center shrink-0">
-              <CalendarIcon className="size-4 text-slate-400" />
-            </div>
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Ngày khám</p>
-              <p className="text-sm font-bold text-slate-900">{formattedDate}</p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-4">
-            <div className="size-9 bg-slate-50 rounded-xl flex items-center justify-center shrink-0">
-              <ClockIcon className="size-4 text-slate-400" />
-            </div>
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Giờ khám</p>
-              <p className="text-sm font-bold text-blue-600">{nextAppointment.time}</p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-4">
-            <div className="size-9 bg-slate-50 rounded-xl flex items-center justify-center shrink-0">
-              <MapPinIcon className="size-4 text-slate-400" />
-            </div>
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Địa điểm</p>
-              <p className="text-sm font-bold text-slate-900">Nha khoa SmileCare</p>
-            </div>
-          </div>
-        </div>
-
-        <div className="pt-4 border-t border-slate-50 flex items-center justify-between">
-           <div className="flex items-center gap-1.5 text-[10px] font-black text-emerald-600 uppercase tracking-widest">
-              <ShieldCheckIcon className="size-3" /> Đã xác nhận
-           </div>
-           <button className="text-blue-600 hover:text-blue-700 text-xs font-black flex items-center gap-1 group/btn">
-              Xem chi tiết <ArrowRightIcon className="size-3 group-hover/btn:translate-x-1 transition-transform" />
-           </button>
-        </div>
-      </CardContent>
-    </Card>
+      </div>
+      <div className="space-y-4 border-y border-slate-100 py-5">
+        <p className="flex items-center gap-3 text-sm text-slate-600">
+          <CalendarDays className="size-4 text-blue-600" />
+          {new Date(next.startAt).toLocaleDateString("vi-VN", {
+            timeZone: "Asia/Ho_Chi_Minh",
+            weekday: "long",
+            day: "2-digit",
+            month: "2-digit",
+            year: "numeric",
+          })}
+        </p>
+        <p className="flex items-center gap-3 text-sm font-bold text-[#101b46]">
+          <Clock3 className="size-4 text-blue-600" />
+          {next.time}
+        </p>
+        <p className="text-sm text-slate-500">
+          {next.room?.name ?? "Nha khoa SmileCare"}
+        </p>
+      </div>
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-4 pt-6">
+        <span className="flex items-center gap-1 text-xs font-semibold text-emerald-700">
+          <Check className="size-4" />
+          Đã xác nhận
+        </span>
+        <Link
+          href="/appointments"
+          className="inline-flex items-center gap-2 text-sm font-semibold text-blue-700 hover:text-blue-900"
+        >
+          Xem chi tiết
+          <ArrowRight className="size-4" />
+        </Link>
+      </div>
+    </article>
   );
 }
-
-export default NextAppointment;

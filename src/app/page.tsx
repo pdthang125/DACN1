@@ -6,7 +6,7 @@ import HowItWorks from "@/components/landing/HowItWorks";
 import WhatToAsk from "@/components/landing/WhatToAsk";
 
 import { syncUser } from "@/lib/actions/users";
-
+import { dashboardForRole, requireUser } from "@/lib/authz";
 import { currentUser } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 
@@ -29,24 +29,6 @@ export default async function Home() {
 
   // Đăng nhập rồi mới sync
   await syncUser();
-
-  const adminEmails = [
-    "minhntb.23itb@vku.udn.vn",
-    "thangpd.23itb@vku.udn.vn",
-    "nanght.23itb@vku.udn.vn",
-  ];
-
-  const userEmail =
-    user.primaryEmailAddress?.emailAddress;
-
-  // Admin
-  if (
-    userEmail &&
-    adminEmails.includes(userEmail)
-  ) {
-    redirect("/dashboard/admin");
-  }
-
-  // Bệnh nhân
-  redirect("/dashboard");
+  const dbUser = await requireUser();
+  redirect(dashboardForRole(dbUser.role));
 }

@@ -2,7 +2,7 @@
 CREATE TYPE "public"."Gender" AS ENUM ('MALE', 'FEMALE');
 
 -- CreateEnum
-CREATE TYPE "public"."AppointmentStatus" AS ENUM ('CONFIRMED', 'COMPLETED', 'CANCELLED');
+CREATE TYPE "public"."AppointmentStatus" AS ENUM ('CONFIRMED', 'RESCHEDULE_PENDING', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED', 'NO_SHOW','PENDING_PAYMENT', 'EXPIRED');
 
 -- CreateTable
 CREATE TABLE "public"."users" (

@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@clerk/nextjs/server";
 
-// API endpoint cho chatbot truy vấn dữ liệu từ Database
 export async function POST(req: NextRequest) {
   try {
     const { action, params } = await req.json();
@@ -39,7 +38,6 @@ export async function POST(req: NextRequest) {
           });
         }
 
-        // Tìm bác sĩ - thử nhiều chiến lược
         let resolvedDoctorId = doctorId;
 
         if (!resolvedDoctorId && doctorName) {
@@ -48,13 +46,12 @@ export async function POST(req: NextRequest) {
             .replace(/^(bác sĩ|bacsi|bs\.?|dr\.?)\s*/i, "")
             .trim();
 
-          // Thử tìm theo tên đầy đủ trước
           let doctorByName = await prisma.doctor.findFirst({
             where: { name: { contains: cleanName, mode: "insensitive" }, isActive: true },
             select: { id: true },
           });
 
-          // Nếu không tìm được → thử từng từ trong tên
+          // Không thấy thì thử từng từ trong tên
           if (!doctorByName) {
             const nameParts = cleanName.split(/\s+/).filter(Boolean);
             for (const part of nameParts.reverse()) {
@@ -79,7 +76,6 @@ export async function POST(req: NextRequest) {
           });
         }
 
-        // Validate date format (phải là YYYY-MM-DD)
         const parsedDate = new Date(date);
         if (isNaN(parsedDate.getTime())) {
           return NextResponse.json({
@@ -199,180 +195,12 @@ export async function POST(req: NextRequest) {
       }
 
       // ===== 4. ĐẶT LỊCH KHÁM =====
+      // Đặt lịch phải qua /appointments để chống trùng giờ và thu cọc.
       case "bookAppointment": {
-        const { userId: clerkUserId } = await auth();
-
-        if (!clerkUserId) {
-          return NextResponse.json({
-            success: false,
-            error: "Anh/Chị cần đăng nhập để đặt lịch ạ.",
-          });
-        }
-
-        const currentUser = await prisma.user.findUnique({
-          where: {
-            clerkId: clerkUserId,
-          },
-        });
-
-        if (!currentUser) {
-          return NextResponse.json({
-            success: false,
-            error: "Không tìm thấy thông tin người dùng.",
-          });
-        }
-
-        const {
-          doctorId: bookDoctorId,
-          doctorName: bookDoctorName,
-          date: bookDate,
-          time: bookTime,
-          reason: bookReason,
-
-          // NEW
-          phoneNumber,
-          symptom,
-        } = params || {};
-
-        if (
-          !bookDate ||
-          !bookTime ||
-          !phoneNumber ||
-          !symptom
-        ) {
-          return NextResponse.json({
-            success: false,
-            error: "Vui lòng nhập đầy đủ thông tin đặt lịch.",
-          });
-        }
-
-        // Tìm bác sĩ - thử nhiều chiến lược
-        let resolvedDoctorId = bookDoctorId;
-
-        if (!resolvedDoctorId && bookDoctorName) {
-          // Làm sạch tên: bỏ prefix "Bác sĩ", "bs", "dr" ...
-          const cleanName = bookDoctorName
-            .replace(/^(bác sĩ|bacsi|bs\.?|dr\.?)\s*/i, "")
-            .trim();
-
-          // Thử tìm theo tên đầy đủ trước
-          let doctorByName = await prisma.doctor.findFirst({
-            where: { name: { contains: cleanName, mode: "insensitive" }, isActive: true },
-            select: { id: true },
-          });
-
-          // Nếu không tìm được → thử từng từ trong tên (họ, tên đệm, tên)
-          if (!doctorByName) {
-            const nameParts = cleanName.split(/\s+/).filter(Boolean);
-            for (const part of nameParts.reverse()) { // ưu tiên tên (phần cuối)
-              if (part.length < 2) continue;
-              doctorByName = await prisma.doctor.findFirst({
-                where: { name: { contains: part, mode: "insensitive" }, isActive: true },
-                select: { id: true },
-              });
-              if (doctorByName) break;
-            }
-          }
-
-          if (doctorByName) {
-            resolvedDoctorId = doctorByName.id;
-          }
-        }
-
-        if (!resolvedDoctorId) {
-          return NextResponse.json({
-            success: false,
-            error:
-              "Không tìm thấy bác sĩ. Anh/Chị vui lòng chọn lại bác sĩ ạ.",
-          });
-        }
-
-        // Kiểm tra bác sĩ
-        const doctor = await prisma.doctor.findUnique({
-          where: {
-            id: resolvedDoctorId,
-          },
-
-          select: {
-            id: true,
-            name: true,
-            isActive: true,
-          },
-        });
-
-        if (!doctor || !doctor.isActive) {
-          return NextResponse.json({
-            success: false,
-            error: "Không tìm thấy bác sĩ trong hệ thống.",
-          });
-        }
-
-        // Kiểm tra trùng lịch
-        const existingAppointment =
-          await prisma.appointment.findFirst({
-            where: {
-              doctorId: doctor.id,
-              date: new Date(bookDate),
-              time: bookTime,
-
-              status: {
-                in: ["CONFIRMED", "COMPLETED"],
-              },
-            },
-          });
-
-        if (existingAppointment) {
-          return NextResponse.json({
-            success: false,
-            error:
-              "Khung giờ này đã có người đặt rồi ạ. Anh/Chị chọn giờ khác nhé!",
-          });
-        }
-
-        // ===== TẠO LỊCH HẸN =====
-        const newAppointment =
-          await prisma.appointment.create({
-            data: {
-              userId: currentUser.id,
-              doctorId: doctor.id,
-
-              date: new Date(bookDate),
-              time: bookTime,
-
-              reason: bookReason || "Khám tổng quát",
-
-              // NEW
-              phoneNumber,
-              symptom,
-
-              status: "CONFIRMED",
-            },
-
-            include: {
-              doctor: {
-                select: {
-                  name: true,
-                },
-              },
-            },
-          });
-
         return NextResponse.json({
-          success: true,
-
-          data: {
-            id: newAppointment.id,
-            doctorName: newAppointment.doctor.name,
-            date: newAppointment.date
-              .toISOString()
-              .split("T")[0],
-
-            time: newAppointment.time,
-            reason: newAppointment.reason,
-
-            phoneNumber: newAppointment.phoneNumber,
-            symptom: newAppointment.symptom,
-          },
+          success: false,
+          error:
+            "Anh/Chị vui lòng đặt lịch tại mục 'Lịch hẹn' trên thanh menu để chọn dịch vụ và thanh toán cọc ạ.",
         });
       }
 
